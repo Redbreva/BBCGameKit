@@ -4,7 +4,7 @@ Shared macOS Swift Package (`macOS 14+`) statically compiled into games in the R
 
 > **Standing Maintenance Rule (REQUIRED):** Whenever any public API, default behaviour, or release tag in `BBCGameKit` changes, update **both** this `README.md` **and** `~/Documents/Programming Projects/Games/Game_Building_Guide.md` in the same session.
 
-**Current version:** `1.0.1`
+**Current version:** `1.1.0`
 
 ---
 
@@ -14,7 +14,10 @@ Shared macOS Swift Package (`macOS 14+`) statically compiled into games in the R
 |---|---|---|
 | `BBCController` | `Foundation`, `GameController`, `CoreHaptics` | Controller discovery, stale-handle protection, battery readings, disconnect auto-pause / reconnect state machine, 90 s low-battery reminders, edge-triggered buttons, light bar, and haptic kick/rumble. Works in **every** game (Metal, SpriteKit, custom HUDs). |
 | `BBCFrame` | `CoreGraphics`, `simd` | Shared 1024×832 (`1024×768` + `64 pt` strip) layout, 12-key BBC function strip, `BBCTitle` 8×8 MODE 2 block title renderer, and `BBCOverlay` low-battery banner. |
-| `BBCGameKit` | Both | Convenience umbrella product linking `BBCController` and `BBCFrame`. |
+| `BBCHighScores` | `Foundation` | Generic JSON-backed high-score table (`BBCHighScoreStore`), `BBCHighScoreEntry`, sorting, capping, and name/initials sanitization. |
+| `BBCIconMask` | `CoreGraphics`, `ImageIO` | Single source of truth for the `1024×1024` macOS squircle silhouette (`inset = 100`, `cornerRadius = 185`, soft drop shadow) and border-cropping image reframer. |
+| `BBCAppShell` | `AppKit`, `BBCFrame` | Shared window builder (`makeWindow`), `App` / `Game` / `View` closure-backed menu bar (`installStandardMenu`), and `--icon` / `--snapshot` CLI parser. |
+| `BBCGameKit` | All 5 | Convenience umbrella product linking all five libraries. |
 
 ---
 
@@ -84,6 +87,38 @@ targets: [
 | `KeyStrip` | `fKeyCodes`, `buttonRect(_:_:)`, `hit(_:_:)` (**0-based**, for hover), `fKeyNumber(at:in:)` (**1-based**, for `pressKey(_:)`), `draw(_:into:strip:hover:)`. |
 | `BBCTitle` | 8×8 BBC MODE 2 `glyphs`, colours, `draw(_:into:cx:cy:width:maxPixel:rows:)`. |
 | `BBCOverlay` | `drawLowBatteryBanner(percent:time:picW:y:into:)` (1024×768) and `drawLowBatteryBanner(percent:time:viewWidth:viewHeight:into:)` (viewport-scaled HUD coordinates) — non-blocking banner below top score bar. |
+
+### `BBCHighScores`
+
+| Symbol | Notes |
+|---|---|
+| `BBCHighScoreRecord` | Protocol requiring `Codable`, `Equatable`, `Sendable`, and `var score: Int { get }`. |
+| `BBCHighScoreEntry` | Default record (`name: String`, `score: Int`, `level: Int? = nil`). |
+| `BBCHighScoreStore<Entry>` | `defaultURL(appFolder:filename:)`, `init(fileURL:maxEntries:defaultHighest:seed:sort:)`, `highest`, `qualifies(_:)`, `insert(_:)`, `sanitizeName(_:maxLength:fallback:uppercase:padToLength:)`. Atomic JSON persistence. |
+
+### `BBCIconMask`
+
+| Symbol | Notes |
+|---|---|
+| `canvasSize` / `standardInset` / `standardCornerRadius` / `standardRect` | `1024`, `100`, `185`, `(100, 100, 824, 824)` — unified macOS Dock silhouette across all Redbreva games. |
+| `render(to:backgroundColor:rimColor:rimWidth:draw:)` | Draws shadowed squircle, clips to `standardRect`, invokes `draw(ctx, rect)`, optionally strokes subtle rim, writes `1024×1024` PNG. |
+| `renderImage(_:to:cropInsetFraction:backgroundColor:rimColor:rimWidth:)` | Optional edge crop to strip legacy borders, aspect-fills into `standardRect`. |
+| `loadImage(from:)` / `loadImage(at:)` | Convenience `CGImage` loaders. |
+
+### `BBCAppShell`
+
+| Symbol | Notes |
+|---|---|
+| `BBCWindowConfig` / `BBCAppShell.makeWindow(_:delegate:)` | Centered screen-fitted, aspect-locked `1024×832` window with `acceptsMouseMovedEvents = true`. |
+| `BBCMenuConfig` / `BBCMenuItemSpec` / `BBCAppShell.installStandardMenu(_:)` | Installs standard `App`, `Game`, and `View` menus using closure handlers. |
+| `BBCAppShell.handleStandardCLI(arguments:onIcon:onSnapshot:)` | Parses `--icon <png>` and `--snapshot <dir>`; returns `true` when handled. |
+
+### Shared Tools (`Tools/`)
+
+| Tool | Usage |
+|---|---|
+| `Tools/build_guide.py` | `python3 ~/Developer/BBCGameKit/Tools/build_guide.py docs/guide/` — unified WordCraft A4 PDF User Guide builder (accepts a directory or `*_UserGuide.md` file). |
+| `Tools/reframe_icon.swift` | `swift ~/Developer/BBCGameKit/Tools/reframe_icon.swift <in.png> <out.png> [cropInsetFraction]` — reframes static PNG icons onto the standard shadowed macOS squircle. |
 
 ---
 

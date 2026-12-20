@@ -7,7 +7,10 @@ let package = Package(
     products: [
         .library(name: "BBCController", targets: ["BBCController"]),
         .library(name: "BBCFrame", targets: ["BBCFrame"]),
-        .library(name: "BBCGameKit", targets: ["BBCController", "BBCFrame"]),
+        .library(name: "BBCHighScores", targets: ["BBCHighScores"]),
+        .library(name: "BBCIconMask", targets: ["BBCIconMask"]),
+        .library(name: "BBCAppShell", targets: ["BBCAppShell"]),
+        .library(name: "BBCGameKit", targets: ["BBCController", "BBCFrame", "BBCHighScores", "BBCIconMask", "BBCAppShell"]),
     ],
     targets: [
         .target(
@@ -25,9 +28,29 @@ let package = Package(
                 .linkedFramework("CoreGraphics"),
             ]
         ),
+        .target(
+            name: "BBCHighScores",
+            path: "Sources/BBCHighScores"
+        ),
+        .target(
+            name: "BBCIconMask",
+            path: "Sources/BBCIconMask",
+            linkerSettings: [
+                .linkedFramework("CoreGraphics"),
+                .linkedFramework("ImageIO"),
+            ]
+        ),
+        .target(
+            name: "BBCAppShell",
+            dependencies: ["BBCFrame"],
+            path: "Sources/BBCAppShell",
+            linkerSettings: [
+                .linkedFramework("AppKit"),
+            ]
+        ),
         .testTarget(
             name: "BBCGameKitTests",
-            dependencies: ["BBCController", "BBCFrame"],
+            dependencies: ["BBCController", "BBCFrame", "BBCHighScores", "BBCIconMask", "BBCAppShell"],
             path: "Tests/BBCGameKitTests"
         ),
     ]

@@ -4,7 +4,7 @@ Shared macOS Swift Package (`macOS 14+`) statically compiled into games in the R
 
 > **Standing Maintenance Rule (REQUIRED):** Whenever any public API, default behaviour, or release tag in `BBCGameKit` changes, update **both** this `README.md` **and** `~/Documents/Programming Projects/Games/Game_Building_Guide.md` in the same session.
 
-**Current version:** `1.0.0`
+**Current version:** `1.0.1`
 
 ---
 
@@ -83,7 +83,7 @@ targets: [
 | `StripKey` | `label`, `title`, `status`, `state` (`.normal` / `.on` / `.dim`), `unused(_:)`, `endGame(isActiveGame:state:)`. |
 | `KeyStrip` | `fKeyCodes`, `buttonRect(_:_:)`, `hit(_:_:)` (**0-based**, for hover), `fKeyNumber(at:in:)` (**1-based**, for `pressKey(_:)`), `draw(_:into:strip:hover:)`. |
 | `BBCTitle` | 8×8 BBC MODE 2 `glyphs`, colours, `draw(_:into:cx:cy:width:maxPixel:rows:)`. |
-| `BBCOverlay` | `drawLowBatteryBanner(percent:time:picW:y:into:)` — non-blocking banner below top score bar (`y = 656` in 1024×768). |
+| `BBCOverlay` | `drawLowBatteryBanner(percent:time:picW:y:into:)` (1024×768) and `drawLowBatteryBanner(percent:time:viewWidth:viewHeight:into:)` (viewport-scaled HUD coordinates) — non-blocking banner below top score bar. |
 
 ---
 

@@ -193,5 +193,10 @@ final class BBCGameKitTests: XCTestCase {
         BBCOverlay.drawLowBatteryBanner(percent: 15, time: 0.5, into: &bannerDrawer)
         XCTAssertEqual(bannerDrawer.rects.count, 2)
         XCTAssertTrue(bannerDrawer.texts.contains { $0.0 == "LOW CONTROLLER BATTERY: 15%" })
+
+        var scaledBannerDrawer = RecordingDrawer()
+        BBCOverlay.drawLowBatteryBanner(percent: 10, time: 0.5, viewWidth: 1280, viewHeight: 960, into: &scaledBannerDrawer)
+        XCTAssertEqual(scaledBannerDrawer.rects.count, 2)
+        XCTAssertTrue(scaledBannerDrawer.texts.contains { $0.0 == "LOW CONTROLLER BATTERY: 10%" })
     }
 }

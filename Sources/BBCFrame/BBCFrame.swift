@@ -240,4 +240,23 @@ public enum BBCOverlay {
         b.bbcCenteredText("LOW CONTROLLER BATTERY: \(percent)%", x: picW * 0.5, y: y + 30, size: 16, color: bbcLinearColor(1.0, 0.42, 0.22))
         b.bbcCenteredText("PLUG IN SOON - GAME AUTO-PAUSES IF IT DIES", x: picW * 0.5, y: y + 10, size: 11, color: BBCRGBA(1, 1, 1, 1))
     }
+
+    /// Viewport-scaled overload for games whose HUD coordinates track the live view points `(W, H)`.
+    public static func drawLowBatteryBanner<D: BBCFrameDrawer>(
+        percent: Int,
+        time: Double,
+        viewWidth W: Float,
+        viewHeight H: Float,
+        into b: inout D
+    ) {
+        let s = H / 768
+        let pulse: Float = 0.72 + 0.28 * sinf(Float(time) * 8.0)
+        let w: Float = 580 * s, h: Float = 56 * s
+        let x: Float = (W - w) * 0.5
+        let y: Float = H - 112 * s
+        b.bbcRect(x: x - 3 * s, y: y - 3 * s, w: w + 6 * s, h: h + 6 * s, color: bbcLinearColor(1.0, 0.36, 0.16, pulse))
+        b.bbcRect(x: x, y: y, w: w, h: h, color: bbcLinearColor(0.08, 0.02, 0.01, 0.94))
+        b.bbcCenteredText("LOW CONTROLLER BATTERY: \(percent)%", x: W * 0.5, y: y + 30 * s, size: 16 * s, color: bbcLinearColor(1.0, 0.42, 0.22))
+        b.bbcCenteredText("PLUG IN SOON - GAME AUTO-PAUSES IF IT DIES", x: W * 0.5, y: y + 10 * s, size: 11 * s, color: BBCRGBA(1, 1, 1, 1))
+    }
 }

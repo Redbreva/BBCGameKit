@@ -4,7 +4,7 @@ Shared macOS Swift Package (`macOS 14+`) statically compiled into games in the R
 
 > **Standing Maintenance Rule (REQUIRED):** Whenever any public API, default behaviour, or release tag in `BBCGameKit` changes, update **both** this `README.md` **and** `~/Documents/Programming Projects/Games/Game_Building_Guide.md` in the same session.
 
-**Current version:** `1.1.0`
+**Current version:** `1.1.1`
 
 ---
 
@@ -25,7 +25,7 @@ Shared macOS Swift Package (`macOS 14+`) statically compiled into games in the R
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/Redbreva/BBCGameKit.git", from: "1.0.0"),
+    .package(url: "https://github.com/Redbreva/BBCGameKit.git", from: "1.1.1"),
 ],
 targets: [
     .executableTarget(
@@ -94,7 +94,7 @@ targets: [
 |---|---|
 | `BBCHighScoreRecord` | Protocol requiring `Codable`, `Equatable`, `Sendable`, and `var score: Int { get }`. |
 | `BBCHighScoreEntry` | Default record (`name: String`, `score: Int`, `level: Int? = nil`). |
-| `BBCHighScoreStore<Entry>` | `defaultURL(appFolder:filename:)`, `init(fileURL:maxEntries:defaultHighest:seed:sort:)`, `highest`, `qualifies(_:)`, `insert(_:)`, `sanitizeName(_:maxLength:fallback:uppercase:padToLength:)`. Atomic JSON persistence. |
+| `BBCHighScoreStore<Entry>` | `defaultURL(appFolder:filename:)`, `init(fileURL:maxEntries:defaultHighest:seed:prettyPrint:sort:)` (`fileURL: nil` for in-memory only), `highest`, `qualifies(_:)`, `insert(_:)`, `reload()`, `save()`, `sanitizeName(_:maxLength:fallback:uppercase:padToLength:)`. Atomic JSON persistence. |
 
 ### `BBCIconMask`
 
@@ -121,6 +121,21 @@ targets: [
 |---|---|
 | `Tools/build_guide.py` | `python3 ~/Developer/BBCGameKit/Tools/build_guide.py docs/guide/` — unified WordCraft A4 PDF User Guide builder (accepts a directory or `*_UserGuide.md` file). |
 | `Tools/reframe_icon.swift` | `swift ~/Developer/BBCGameKit/Tools/reframe_icon.swift <in.png> <out.png> [cropInsetFraction]` — reframes static PNG icons onto the standard shadowed macOS squircle. |
+
+Per-game repositories keep a thin 11-line forwarding shim at `docs/guide/build_guide.py` so both `python3 docs/guide/build_guide.py` and `package_release.sh` delegate directly to `~/Developer/BBCGameKit/Tools/build_guide.py`:
+
+```python
+#!/usr/bin/env python3
+"""Thin wrapper delegating User Guide PDF builds to ~/Developer/BBCGameKit/Tools/build_guide.py."""
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SHARED = os.path.expanduser("~/Developer/BBCGameKit/Tools/build_guide.py")
+if not os.path.exists(SHARED):
+    sys.exit(f"Missing shared guide builder at {SHARED} (clone Redbreva/BBCGameKit to ~/Developer/BBCGameKit).")
+os.execv(sys.executable, [sys.executable, SHARED, HERE, *sys.argv[1:]])
+```
 
 ---
 

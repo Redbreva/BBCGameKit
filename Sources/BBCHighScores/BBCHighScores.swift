@@ -25,9 +25,11 @@ public struct BBCHighScoreEntry: BBCHighScoreRecord {
 public final class BBCHighScoreStore<Entry: BBCHighScoreRecord> {
     public private(set) var entries: [Entry]
     public let maxEntries: Int
-    public let fileURL: URL
+    public let fileURL: URL?
 
     private let defaultHighest: Int
+    private let seedEntries: [Entry]
+    private let prettyPrint: Bool
     private let sortPredicate: (Entry, Entry) -> Bool
 
     public var highest: Int { entries.first?.score ?? defaultHighest }
@@ -40,23 +42,32 @@ public final class BBCHighScoreStore<Entry: BBCHighScoreRecord> {
     }
 
     public init(
-        fileURL: URL,
+        fileURL: URL? = nil,
         maxEntries: Int = 10,
         defaultHighest: Int = 0,
         seed: [Entry] = [],
+        prettyPrint: Bool = false,
         sort: @escaping (Entry, Entry) -> Bool = { $0.score > $1.score }
     ) {
         self.fileURL = fileURL
         self.maxEntries = max(1, maxEntries)
         self.defaultHighest = defaultHighest
+        self.seedEntries = seed
+        self.prettyPrint = prettyPrint
         self.sortPredicate = sort
+        self.entries = Array(seed.sorted(by: sort).prefix(self.maxEntries))
+        reload()
+    }
 
-        if let data = try? Data(contentsOf: fileURL),
+    /// Reloads entries from `fileURL` if present and non-empty; otherwise resets to `seed`.
+    public func reload() {
+        if let fileURL,
+           let data = try? Data(contentsOf: fileURL),
            let decoded = try? JSONDecoder().decode([Entry].self, from: data),
            !decoded.isEmpty {
-            self.entries = Array(decoded.sorted(by: sort).prefix(self.maxEntries))
+            self.entries = Array(decoded.sorted(by: sortPredicate).prefix(self.maxEntries))
         } else {
-            self.entries = Array(seed.sorted(by: sort).prefix(self.maxEntries))
+            self.entries = Array(seedEntries.sorted(by: sortPredicate).prefix(self.maxEntries))
         }
     }
 
@@ -100,10 +111,15 @@ public final class BBCHighScoreStore<Entry: BBCHighScoreRecord> {
         return s
     }
 
-    private func save() {
+    public func save() {
+        guard let fileURL else { return }
         let dir = fileURL.deletingLastPathComponent()
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        if let data = try? JSONEncoder().encode(entries) {
+        let encoder = JSONEncoder()
+        if prettyPrint {
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        }
+        if let data = try? encoder.encode(entries) {
             try? data.write(to: fileURL, options: .atomic)
         }
     }

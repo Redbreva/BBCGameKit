@@ -35,6 +35,33 @@ final class BBCGameKitV11Tests: XCTestCase {
         XCTAssertEqual(reloaded.highest, 2500)
     }
 
+    func testHighScoreStoreInMemoryReloadAndPrettyPrint() throws {
+        let seed = [
+            BBCHighScoreEntry(name: "ACE", score: 1000),
+            BBCHighScoreEntry(name: "BBC", score: 500),
+        ]
+        let memStore = BBCHighScoreStore<BBCHighScoreEntry>(fileURL: nil, maxEntries: 3, seed: seed)
+        XCTAssertNil(memStore.fileURL)
+        XCTAssertEqual(memStore.entries.count, 2)
+        XCTAssertEqual(memStore.insert(BBCHighScoreEntry(name: "MAX", score: 2000)), 0)
+        XCTAssertEqual(memStore.highest, 2000)
+        memStore.save() // no-op when fileURL is nil
+        memStore.reload()
+        XCTAssertEqual(memStore.entries.count, 2)
+        XCTAssertEqual(memStore.highest, 1000)
+
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("bbcgamekit-hs-pp-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let file = dir.appendingPathComponent("scores.json")
+        let diskStore = BBCHighScoreStore<BBCHighScoreEntry>(fileURL: file, maxEntries: 3, seed: seed, prettyPrint: true)
+        diskStore.save()
+        let text = try String(contentsOf: file, encoding: .utf8)
+        XCTAssertTrue(text.contains("\n"))
+        XCTAssertEqual(diskStore.insert(BBCHighScoreEntry(name: "TOP", score: 3000)), 0)
+        diskStore.reload()
+        XCTAssertEqual(diskStore.highest, 3000)
+    }
+
     func testHighScoreSanitizeName() {
         XCTAssertEqual(BBCHighScoreStore<BBCHighScoreEntry>.sanitizeName("   "), "AAA")
         XCTAssertEqual(BBCHighScoreStore<BBCHighScoreEntry>.sanitizeName("ab", uppercase: true, padToLength: 3), "AB ")

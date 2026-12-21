@@ -132,8 +132,22 @@ def inline(text):
             c("format.italic", value=True)
             c("text.insert", text=p[3:-3])
         elif p.startswith("**"):
+            inner = p[2:-2]
+            if "`" in inner:
+                for sub in re.split(r"(`[^`]+`)", inner):
+                    if not sub:
+                        continue
+                    c("format.bold", value=True)
+                    if sub.startswith("`") and sub.endswith("`") and len(sub) > 2:
+                        c("format.font", name=MONO)
+                        c("format.size", size=9.5)
+                        c("text.insert", text=sub[1:-1])
+                    else:
+                        c("text.insert", text=sub)
+                    c("format.resetChar")
+                continue
             c("format.bold", value=True)
-            c("text.insert", text=p[2:-2])
+            c("text.insert", text=inner)
         elif p.startswith("*") and p.endswith("*") and len(p) > 2:
             c("format.italic", value=True)
             c("text.insert", text=p[1:-1])

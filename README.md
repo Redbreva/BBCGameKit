@@ -119,7 +119,8 @@ targets: [
 
 | Tool | Usage |
 |---|---|
-| `Tools/build_guide.py` | `python3 ~/Developer/BBCGameKit/Tools/build_guide.py docs/guide/` — unified WordCraft A4 PDF User Guide builder (accepts a directory or `*_UserGuide.md` file). |
+| `Tools/build_guide.py` | `python3 ~/Developer/BBCGameKit/Tools/build_guide.py docs/guide/` — unified WordCraft A4 PDF User Guide builder (accepts a directory or `*_UserGuide.md` file; renders nested `**bold `code`**` cleanly as bold monospace). |
+| `Tools/UserGuide_Template.md` | Canonical 7-section Redbreva User Guide Markdown template (Hi-Res cover, Title Case headings, classic 8-bit comparison shot, player-facing only). |
 | `Tools/reframe_icon.swift` | `swift ~/Developer/BBCGameKit/Tools/reframe_icon.swift <in.png> <out.png> [cropInsetFraction]` — reframes static PNG icons onto the standard shadowed macOS squircle. |
 
 Per-game repositories keep a thin 11-line forwarding shim at `docs/guide/build_guide.py` so both `python3 docs/guide/build_guide.py` and `package_release.sh` delegate directly to `~/Developer/BBCGameKit/Tools/build_guide.py`:

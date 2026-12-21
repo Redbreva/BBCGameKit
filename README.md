@@ -105,6 +105,8 @@ targets: [
 | `renderImage(_:to:cropInsetFraction:backgroundColor:rimColor:rimWidth:)` | Optional edge crop to strip legacy borders, aspect-fills into `standardRect`. |
 | `loadImage(from:)` / `loadImage(at:)` | Convenience `CGImage` loaders. |
 
+> **AppIcon Rule:** Rebuild `AppIcon.png` from **Hi-Res artwork** whenever available, and make it **fill the `BBCIconMask` squircle edge-to-edge (full-bleed)** — never float a small image or box inside a flat square (like the `v0.5` *Crazy Painter* placeholder). Keep icons free of text, logos, and thick outer border rings.
+
 ### `BBCAppShell`
 
 | Symbol | Notes |

@@ -40,11 +40,15 @@ public struct BBCControllerTickResult: Equatable, Sendable {
     public let modeChanged: Bool
     public let shouldAutoPause: Bool
     public let didReconnect: Bool
+    /// With `didReconnect`: the controller was in use earlier in this run and dropped out, so "reconnected" is the right
+    /// word. False when the player's usual controller connects for the first time, such as just after launch.
+    public let afterDropOut: Bool
 
-    public init(modeChanged: Bool = false, shouldAutoPause: Bool = false, didReconnect: Bool = false) {
+    public init(modeChanged: Bool = false, shouldAutoPause: Bool = false, didReconnect: Bool = false, afterDropOut: Bool = false) {
         self.modeChanged = modeChanged
         self.shouldAutoPause = shouldAutoPause
         self.didReconnect = didReconnect
+        self.afterDropOut = afterDropOut
     }
 }
 
@@ -301,6 +305,9 @@ public final class BBCControllerSession {
     private let toastDuration: Double
     private var elapsed: Double = 0
     private var nextBatteryCheckAt: Double = 0
+    private let selectsControllerOnConnect: Bool
+    private var wasConnected = false
+    private var droppedOut = false
 
     public var showLowBatteryBanner: Bool { lowBatteryToastTimer > 0 }
     public var isMouseActive: Bool { mode == .mouse }
@@ -308,13 +315,16 @@ public final class BBCControllerSession {
     public var canToggleF8: Bool { allowedModes.contains(.mouse) || monitor.hasController }
     public var f8IsHighlighted: Bool { mode == .joystick }
 
+    /// `selectsControllerOnConnect`: for games with no key to choose the controller; `tick` changes to `.joystick`
+    /// whenever a controller connects. Leave it off where F8 chooses.
     public init(
         monitor: BBCControllerMonitor,
         allowedModes: [BBCControlMode] = [.keys, .joystick],
         defaults: UserDefaults? = .standard,
         defaultsKey: String = "controlMode",
         repeatInterval: Double = 90.0,
-        toastDuration: Double = 4.5
+        toastDuration: Double = 4.5,
+        selectsControllerOnConnect: Bool = false
     ) {
         let modes = allowedModes.isEmpty ? [.keys] : allowedModes
         self.monitor = monitor
@@ -323,6 +333,7 @@ public final class BBCControllerSession {
         self.defaultsKey = defaultsKey
         self.repeatInterval = repeatInterval
         self.toastDuration = toastDuration
+        self.selectsControllerOnConnect = selectsControllerOnConnect
 
         let savedRaw = defaults?.string(forKey: defaultsKey)
         let saved = savedRaw.flatMap(BBCControlMode.init(rawValue:)).flatMap { modes.contains($0) ? $0 : nil } ?? modes[0]
@@ -384,11 +395,15 @@ public final class BBCControllerSession {
         var modeChanged = false
         var shouldAutoPause = false
         var didReconnect = false
+        var afterDropOut = false
+        let connected = monitor.hasController
+        defer { wasConnected = connected }
 
         let fallbackMode: BBCControlMode = allowedModes.contains(.keys) ? .keys : allowedModes[0]
 
-        if mode == .joystick && !monitor.hasController {
+        if mode == .joystick && !connected {
             mode = fallbackMode
+            droppedOut = true
             modeChanged = true
             lowBatteryToastTimer = 0
             if isPlaying {
@@ -396,15 +411,20 @@ public final class BBCControllerSession {
                 shouldAutoPause = true
                 monitor.syncStandardEdges()
             }
-        } else if preferredJoystick && mode != .joystick && allowedModes.contains(.joystick) && monitor.hasController {
+        } else if preferredJoystick && mode != .joystick && allowedModes.contains(.joystick) && connected {
             mode = .joystick
             modeChanged = true
             didReconnect = true
+            afterDropOut = droppedOut
+            droppedOut = false
             monitor.syncStandardEdges()
             checkBattery(force: true)
             if isPaused && pauseBanner == .disconnected {
                 pauseBanner = .reconnected
             }
+        } else if selectsControllerOnConnect && connected && !wasConnected && mode != .joystick {
+            selectMode(.joystick)
+            modeChanged = mode == .joystick
         }
 
         if mode == .joystick && allowBatteryPopup {
@@ -414,7 +434,8 @@ public final class BBCControllerSession {
         return BBCControllerTickResult(
             modeChanged: modeChanged,
             shouldAutoPause: shouldAutoPause,
-            didReconnect: didReconnect
+            didReconnect: didReconnect,
+            afterDropOut: afterDropOut
         )
     }
 

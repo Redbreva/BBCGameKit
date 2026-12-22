@@ -96,6 +96,59 @@ final class BBCGameKitTests: XCTestCase {
         XCTAssertEqual(session.pauseBanner, .none)
     }
 
+    func testSelectsControllerOnConnect() {
+        var connected = false
+        let monitor = BBCControllerMonitor(controllerPresenceProvider: { connected }, batteryProvider: { nil })
+        let defaults = makeDefaults(#function)
+        func makeSession(_ on: Bool) -> BBCControllerSession {
+            BBCControllerSession(monitor: monitor, defaults: defaults, selectsControllerOnConnect: on)
+        }
+        func tick(_ s: BBCControllerSession, playing: Bool = true) -> BBCControllerTickResult {
+            s.tick(dt: 0.02, isPlaying: playing, isPaused: !playing)
+        }
+
+        // Off (the default): connecting changes nothing until F8
+        let off = makeSession(false)
+        connected = true
+        XCTAssertFalse(tick(off).modeChanged)
+        XCTAssertEqual(off.mode, .keys)
+
+        // On: the first connection picks the controller, and isn't a reconnection
+        connected = false
+        let on = makeSession(true)
+        XCTAssertFalse(tick(on).modeChanged)
+        connected = true
+        let first = tick(on)
+        XCTAssertTrue(first.modeChanged)
+        XCTAssertFalse(first.didReconnect)
+        XCTAssertEqual(on.mode, .joystick)
+
+        // A drop-out pauses, and coming back is a reconnection with its banner
+        connected = false
+        XCTAssertTrue(tick(on).shouldAutoPause)
+        XCTAssertEqual(on.pauseBanner, .disconnected)
+        connected = true
+        let back = tick(on, playing: false)
+        XCTAssertTrue(back.didReconnect && back.afterDropOut)
+        XCTAssertEqual(on.pauseBanner, .reconnected)
+
+        // Choosing keys while connected is respected
+        on.selectMode(.keys)
+        XCTAssertFalse(tick(on).modeChanged)
+        XCTAssertEqual(on.mode, .keys)
+
+        // Next run, the saved controller waking up after launch isn't "reconnected"
+        on.selectMode(.joystick)
+        connected = false
+        let next = makeSession(true)
+        _ = tick(next)
+        connected = true
+        let woke = tick(next)
+        XCTAssertTrue(woke.didReconnect)
+        XCTAssertFalse(woke.afterDropOut)
+        XCTAssertEqual(next.mode, .joystick)
+    }
+
     func testLowBatteryStartupPeriodicAndChargingDismissal() {
         let connected = true
         var bat: BBCControllerBattery? = BBCControllerBattery(percent: 20, isCharging: false)

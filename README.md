@@ -4,7 +4,7 @@ Shared macOS Swift Package (`macOS 14+`) statically compiled into games in the R
 
 > **Standing Maintenance Rule (REQUIRED):** Whenever any public API, default behaviour, or release tag in `BBCGameKit` changes, update **both** this `README.md` **and** `~/Documents/Programming Projects/Games/Game_Building_Guide.md` in the same session.
 
-**Current version:** `1.1.1`
+**Current version:** `1.2.0`
 
 ---
 
@@ -25,7 +25,7 @@ Shared macOS Swift Package (`macOS 14+`) statically compiled into games in the R
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/Redbreva/BBCGameKit.git", from: "1.1.1"),
+    .package(url: "https://github.com/Redbreva/BBCGameKit.git", from: "1.2.0"),
 ],
 targets: [
     .executableTarget(
@@ -53,7 +53,7 @@ targets: [
 | `BBCControlMode` | `.keys`, `.mouse`, `.joystick` (`RawValue: String`, `title`: `"KEYS"` / `"MOUSE"` / `"JOYSTICK"`). |
 | `BBCControllerBattery` | `percent: Int` (0–100), `isCharging: Bool`, `isLow: Bool` (`!isCharging && percent <= 20`). |
 | `BBCControllerPauseBanner` | `.none`, `.disconnected`, `.reconnected`. |
-| `BBCControllerTickResult` | `modeChanged: Bool`, `shouldAutoPause: Bool`, `didReconnect: Bool`. |
+| `BBCControllerTickResult` | `modeChanged: Bool`, `shouldAutoPause: Bool`, `didReconnect: Bool`, `afterDropOut: Bool` (with `didReconnect`: false when the usual controller first connects after launch, so don't say "reconnected"). |
 | `BBCControllerMonitor(startDiscovery: Bool = true)` | Live hardware monitor; mock init `init(controllerPresenceProvider:batteryProvider:)` exists for unit tests. |
 | `monitor.controller` | Read-only active `GCController?` (escape hatch for game-specific features like DualSense adaptive triggers). |
 | `monitor.extendedGamepad` | Freshness-verified `GCExtendedGamepad?`. |
@@ -65,7 +65,7 @@ targets: [
 | `monitor.setLightColor(_ rgb: SIMD3<Float>, threshold: Float = 0.05)` | Cached DualSense/controller light bar update (auto-resets on reconnect). |
 | `monitor.playKick(intensity: 0.25, sharpness: 0.8)` | Short transient haptic kick. |
 | `monitor.playRumble(impactIntensity:impactSharpness:continuousIntensity:continuousSharpness:duration:decayTail:)` | Impact transient + continuous buzz (optional 4-point fade-out curve when `decayTail: true`). |
-| `BBCControllerSession(monitor:allowedModes:defaults:defaultsKey:repeatInterval:toastDuration:)` | Defaults: `allowedModes: [.keys, .joystick]`, `defaults: .standard`, `defaultsKey: "controlMode"`, `repeatInterval: 90.0`, `toastDuration: 4.5`. |
+| `BBCControllerSession(monitor:allowedModes:defaults:defaultsKey:repeatInterval:toastDuration:selectsControllerOnConnect:)` | Defaults: `allowedModes: [.keys, .joystick]`, `defaults: .standard`, `defaultsKey: "controlMode"`, `repeatInterval: 90.0`, `toastDuration: 4.5`, `selectsControllerOnConnect: false`. Set that to `true` in games with no F8 choice: `tick` then changes to `.joystick` whenever a controller connects, so the game needs no check of its own. |
 | `session.mode` / `preferredJoystick` / `pauseBanner` | Live mode, persisted joystick intent, and pause overlay banner state. |
 | `session.isMouseActive` / `isJoystickActive` | Convenience booleans for enabling devices. |
 | `session.canToggleF8` / `f8IsHighlighted` | `canToggleF8` is `true` if `.mouse` is allowed or a controller is connected; `f8IsHighlighted` is `mode == .joystick`. |

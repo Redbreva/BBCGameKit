@@ -4,7 +4,7 @@ Shared macOS Swift Package (`macOS 14+`) statically compiled into games in the R
 
 > **Standing Maintenance Rule (REQUIRED):** Whenever any public API, default behaviour, or release tag in `BBCGameKit` changes, update **both** this `README.md` **and** `~/Documents/Programming Projects/Games/Game_Building_Guide.md` in the same session.
 
-**Current version:** `1.3.0`
+**Current version:** `1.4.0`
 
 ---
 
@@ -25,7 +25,7 @@ Shared macOS Swift Package (`macOS 14+`) statically compiled into games in the R
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/Redbreva/BBCGameKit.git", from: "1.3.0"),
+    .package(url: "https://github.com/Redbreva/BBCGameKit.git", from: "1.4.0"),
 ],
 targets: [
     .executableTarget(
@@ -88,6 +88,9 @@ targets: [
 | `BBCTitle` | 8×8 BBC MODE 2 `glyphs` (A–Z, 0–9, `-`, `+`), colours, `draw(_:into:cx:cy:width:maxPixel:rows:)`. |
 | `TitlePanel` | Panels that keep title-page text readable over a moving scene. Styles: `.translucent` (Hi-Res), `.solid` (BBC display), `.standard(bbc:)` (picks between those two), `.bordered(_:fill:lineWidth:)`, `.ruled(top:bottom:fill:lineWidth:)`. Shapes: `line(into:cx:y:width:size:scale:style:)` behind one centred line of text, `rows(into:cx:first:last:width:scale:style:)` behind a short table, `bbcTitle(_:into:cx:cy:width:maxPixel:scale:style:)` behind a `BBCTitle` drawn with the same numbers, `box(into:x:y:w:h:scale:style:)` for the rest. Draw the panel first, then the text. |
 | `StripPicture` / `StripLook` | The key strip as a `CGImage`, for games that do not draw with a `SpriteBatch` (Revs, Repton): `StripPicture().image(StripLook(keys:hover:), width:)`. Kept until the keys, hover or width change. |
+| `TitlePage` / `InfoPage` / `PagePainter` | The standard title page and the pages behind the F keys, as words. For games drawn with Core Graphics: `PagePainter.draw(in:picture:flipped:hires:phosphor:) { p in p.draw(titlePage, logo:, bright:) }`, or `p.draw(infoPage)`. Metal games set out the same page with `TitlePanel`. |
+| `TitleLogo` | The shaded Hi-Res lettering: `TitleLogo.image(_:width:height:style:)`, or `pixels(…)` for a texture atlas. `BBCTitle` is the Classic one. |
+| `TitleBackdrop` / `TitleBlur` | The Hi-Res picture behind a title page, a little faded and a little out of focus. Core Graphics: `TitleBackdrop.picture { ctx in … }` or `soften(_:)`, then `fade`. Metal: keep one `TitleBlur(device:)`, call `encode(_:in:)` on the finished world before the lettering is drawn, then lay `linearFade` black over it. Already dark pictures take 0.7 of the fade. |
 | `BBCOverlay` | `drawLowBatteryBanner(percent:time:picW:y:into:)` (1024×768) and `drawLowBatteryBanner(percent:time:viewWidth:viewHeight:into:)` (viewport-scaled HUD coordinates) — non-blocking banner below top score bar. |
 
 ### `BBCHighScores`

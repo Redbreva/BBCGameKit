@@ -1,4 +1,5 @@
 import BBCAppShell
+import BBCFrame
 import BBCHighScores
 import BBCIconMask
 import CoreGraphics
@@ -119,5 +120,60 @@ final class BBCGameKitV11Tests: XCTestCase {
 
         XCTAssertTrue(BBCAppShell.handleStandardCLI(arguments: ["App", "--snapshot", "/tmp/shots"], onSnapshot: { snapURL = $0 }))
         XCTAssertEqual(snapURL?.path, "/tmp/shots")
+    }
+
+    func testTitleLogoFillsItsPictureAndKeepsTheEdgesClear() throws {
+        let style = TitleLogo.Style(fade: [(0, CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1)), (1, CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1))],
+                                    glow: CGColor(srgbRed: 1, green: 0.5, blue: 0, alpha: 1))
+        for text in ["SNAPPER", "STARSHIP COMMAND"] {
+            let w = 600, h = 140
+            let p = try XCTUnwrap(TitleLogo.pixels(text, width: w, height: h, style: style))
+            XCTAssertEqual(p.count, w * h * 4)
+            let solid = stride(from: 3, to: p.count, by: 4).filter { p[$0] == 255 }.count
+            XCTAssertGreaterThan(solid, w * h / 8, text)
+            // No letter runs off the picture
+            for x in 0..<w { XCTAssertLessThan(p[x * 4 + 3], 128); XCTAssertLessThan(p[((h - 1) * w + x) * 4 + 3], 128) }
+            for y in 0..<h { XCTAssertLessThan(p[y * w * 4 + 3], 128); XCTAssertLessThan(p[(y * w + w - 1) * 4 + 3], 128) }
+        }
+    }
+
+    /// The page covers the picture where it should, both ways up, and an information page closes up to fit.
+    func testPagePainterDrawsTheStandardPages() throws {
+        let w = 512, h = 384
+        func pixels(flipped: Bool, _ body: (inout PagePainter) -> Void) throws -> [UInt8] {
+            let ctx = try XCTUnwrap(CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                                              space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            if flipped { ctx.translateBy(x: 0, y: CGFloat(h)); ctx.scaleBy(x: 1, y: -1) }
+            PagePainter.draw(in: ctx, picture: CGRect(x: 0, y: 0, width: w, height: h), flipped: flipped, hires: false, body)
+            return [UInt8](UnsafeRawBufferPointer(start: try XCTUnwrap(ctx.data), count: w * h * 4))
+        }
+        let title = TitlePage(title: "AVIATOR", titleRows: Array(repeating: BBCTitle.yellow, count: 8), tagline: "A TAGLINE",
+                              rows: [.init("ACE", "1000"), .init("PILOT", "500")], hint: "F6 CONTROLS")
+        let up = try pixels(flipped: false) { $0.draw(title, logo: nil, bright: true) }
+        XCTAssertEqual(up, try pixels(flipped: true) { $0.draw(title, logo: nil, bright: true) })
+        // The lettering is in the top half and nothing is drawn in the clear middle
+        let yellow = stride(from: 0, to: w * h / 2 * 4, by: 4).filter { up[$0] > 250 && up[$0 + 1] > 250 && up[$0 + 2] < 5 }.count
+        XCTAssertGreaterThan(yellow, 5000)
+        XCTAssertEqual(up[((h - 180) * w + w / 2) * 4 + 3], 0)
+
+        let long = InfoPage("CONTROLS", sections: [.init("KEYS", rows: (0..<40).map { .init("KEY \($0)", "DOES THIS") })], foot: "SPACE TO PLAY")
+        let page = try pixels(flipped: false) { $0.draw(long) }
+        // Between the last row and the foot
+        for x in 0..<w { XCTAssertEqual(page[((h - 40) * w + x) * 4], 0) }
+    }
+
+    func testTitleBackdropSoftensAnEdgeAndKeepsFlatColour() throws {
+        let picture = try XCTUnwrap(TitleBackdrop.picture { ctx in
+            ctx.setFillColor(CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1))
+            ctx.fill(CGRect(x: 512, y: 0, width: 512, height: 768))
+        })
+        XCTAssertEqual(picture.width, 1024)
+        XCTAssertEqual(picture.height, 768)
+        let data = try XCTUnwrap(picture.dataProvider?.data as Data?), row = 400 * picture.bytesPerRow
+        func light(_ x: Int) -> Int { Int(data[row + x * 4]) }
+        XCTAssertEqual(light(100), 0)
+        XCTAssertEqual(light(900), 255)
+        XCTAssertTrue((1...254).contains(light(511)), "the edge should be soft")
+        XCTAssertEqual(light(500), 0, "but only a little")
     }
 }

@@ -252,4 +252,58 @@ final class BBCGameKitTests: XCTestCase {
         XCTAssertEqual(scaledBannerDrawer.rects.count, 2)
         XCTAssertTrue(scaledBannerDrawer.texts.contains { $0.0 == "LOW CONTROLLER BATTERY: 10%" })
     }
+
+    func testTitlePanels() {
+        XCTAssertEqual(TitlePanel.Style.standard(bbc: true), .solid)
+        XCTAssertEqual(TitlePanel.Style.standard(bbc: false), .translucent)
+
+        // One line of 20-point text 200 wide: padded all round, and centred
+        var line = RecordingDrawer()
+        TitlePanel.line(into: &line, cx: 512, y: 300, width: 200, size: 20, style: .translucent)
+        XCTAssertEqual(line.rects.count, 1)
+        XCTAssertEqual(line.rects[0].0, 398, accuracy: 0.01)
+        XCTAssertEqual(line.rects[0].1, 287, accuracy: 0.01)
+        XCTAssertEqual(line.rects[0].2, 228, accuracy: 0.01)
+        XCTAssertEqual(line.rects[0].3, 37, accuracy: 0.01)
+        XCTAssertEqual(line.rects[0].4.w, 0.7, accuracy: 0.001)
+
+        // Three rows, twice the size
+        var rows = RecordingDrawer()
+        TitlePanel.rows(into: &rows, cx: 512, first: 400, last: 296, width: 536, scale: 2, style: .solid)
+        XCTAssertEqual(rows.rects[0].1, 272, accuracy: 0.01)
+        XCTAssertEqual(rows.rects[0].3, 176, accuracy: 0.01)
+
+        // The panel covers every block of the title it goes behind
+        var panel = RecordingDrawer(), title = RecordingDrawer()
+        TitlePanel.bbcTitle("MONSTERS", into: &panel, cx: 512, cy: 520, width: 620, maxPixel: 13)
+        BBCTitle.draw("MONSTERS", into: &title, cx: 512, cy: 520, width: 620, maxPixel: 13, rows: Array(repeating: BBCTitle.green, count: 8))
+        let p = panel.rects[0]
+        XCTAssertTrue(title.rects.allSatisfy { $0.0 > p.0 && $0.0 + $0.2 < p.0 + p.2 && $0.1 > p.1 && $0.1 + $0.3 < p.1 + p.3 })
+
+        // Lines: four round a box, two on a banner, all inside its edges
+        for (style, count) in [(TitlePanel.Style.bordered(BBCTitle.yellow), 5), (.ruled(top: BBCTitle.cyan, bottom: BBCTitle.red), 3)] {
+            var box = RecordingDrawer()
+            TitlePanel.box(into: &box, x: 10, y: 20, w: 300, h: 100, style: style)
+            XCTAssertEqual(box.rects.count, count)
+            XCTAssertTrue(box.rects.allSatisfy { $0.0 >= 10 && $0.0 + $0.2 <= 310 && $0.1 >= 20 && $0.1 + $0.3 <= 120 })
+        }
+    }
+
+    func testStripPicture() throws {
+        let strip = StripPicture()
+        var look = StripLook(keys: [StripKey(label: "F1", title: "PLAY"), StripKey(label: "F2", title: "PAUSE", state: .dim)])
+        let first = try XCTUnwrap(strip.image(look, width: 2048))
+        XCTAssertEqual(first.width, 2048)
+        XCTAssertEqual(first.height, 128)
+        XCTAssertTrue(first === strip.image(look, width: 2048), "drawn again though nothing changed")
+        look.hover = 0
+        XCTAssertFalse(first === strip.image(look, width: 2048))
+
+        // The middle of a red key's left edge is the library's own red
+        let data = try XCTUnwrap(first.dataProvider?.data as Data?)
+        let i = 64 * first.bytesPerRow + 28 * 4
+        XCTAssertEqual(Int(data[i]), 186, accuracy: 2)
+        XCTAssertEqual(Int(data[i + 1]), 36, accuracy: 2)
+        XCTAssertEqual(Int(data[i + 2]), 22, accuracy: 2)
+    }
 }

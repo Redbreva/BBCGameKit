@@ -26,6 +26,7 @@ let package = Package(
             path: "Sources/BBCFrame",
             linkerSettings: [
                 .linkedFramework("CoreGraphics"),
+                .linkedFramework("CoreText"),
             ]
         ),
         .target(

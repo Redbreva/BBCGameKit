@@ -4,7 +4,7 @@ Shared macOS Swift Package (`macOS 14+`) statically compiled into games in the R
 
 > **Standing Maintenance Rule (REQUIRED):** Whenever any public API, default behaviour, or release tag in `BBCGameKit` changes, update **both** this `README.md` **and** `~/Documents/Programming Projects/Games/Game_Building_Guide.md` in the same session.
 
-**Current version:** `1.2.0`
+**Current version:** `1.3.0`
 
 ---
 
@@ -13,7 +13,7 @@ Shared macOS Swift Package (`macOS 14+`) statically compiled into games in the R
 | Product | Frameworks | Purpose |
 |---|---|---|
 | `BBCController` | `Foundation`, `GameController`, `CoreHaptics` | Controller discovery, stale-handle protection, battery readings, disconnect auto-pause / reconnect state machine, 90 s low-battery reminders, edge-triggered buttons, light bar, and haptic kick/rumble. Works in **every** game (Metal, SpriteKit, custom HUDs). |
-| `BBCFrame` | `CoreGraphics`, `simd` | Shared 1024×832 (`1024×768` + `64 pt` strip) layout, 12-key BBC function strip, `BBCTitle` 8×8 MODE 2 block title renderer, and `BBCOverlay` low-battery banner. |
+| `BBCFrame` | `CoreGraphics`, `CoreText`, `simd` | Shared 1024×832 (`1024×768` + `64 pt` strip) layout, 12-key BBC function strip, `BBCTitle` 8×8 MODE 2 block title renderer, `TitlePanel` title-page panels, `StripPicture` key strip image, and `BBCOverlay` low-battery banner. |
 | `BBCHighScores` | `Foundation` | Generic JSON-backed high-score table (`BBCHighScoreStore`), `BBCHighScoreEntry`, sorting, capping, and name/initials sanitization. |
 | `BBCIconMask` | `CoreGraphics`, `ImageIO` | Single source of truth for the `1024×1024` macOS squircle silhouette (`inset = 100`, `cornerRadius = 185`, soft drop shadow) and border-cropping image reframer. |
 | `BBCAppShell` | `AppKit`, `BBCFrame` | Shared window builder (`makeWindow`), `App` / `Game` / `View` closure-backed menu bar (`installStandardMenu`), and `--icon` / `--snapshot` CLI parser. |
@@ -25,7 +25,7 @@ Shared macOS Swift Package (`macOS 14+`) statically compiled into games in the R
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/Redbreva/BBCGameKit.git", from: "1.2.0"),
+    .package(url: "https://github.com/Redbreva/BBCGameKit.git", from: "1.3.0"),
 ],
 targets: [
     .executableTarget(
@@ -85,7 +85,9 @@ targets: [
 | `FrameLayout` | `logical` (`1024×832`), `pictureSize` (`1024×768`), `stripHeight` (`64`), `fit(_:)`, `picturePixels(viewSize:targetWidth:targetHeight:)`. |
 | `StripKey` | `label`, `title`, `status`, `state` (`.normal` / `.on` / `.dim`), `unused(_:)`, `endGame(isActiveGame:state:)`. |
 | `KeyStrip` | `fKeyCodes`, `buttonRect(_:_:)`, `hit(_:_:)` (**0-based**, for hover), `fKeyNumber(at:in:)` (**1-based**, for `pressKey(_:)`), `draw(_:into:strip:hover:)`. |
-| `BBCTitle` | 8×8 BBC MODE 2 `glyphs`, colours, `draw(_:into:cx:cy:width:maxPixel:rows:)`. |
+| `BBCTitle` | 8×8 BBC MODE 2 `glyphs` (A–Z, 0–9, `-`, `+`), colours, `draw(_:into:cx:cy:width:maxPixel:rows:)`. |
+| `TitlePanel` | Panels that keep title-page text readable over a moving scene. Styles: `.translucent` (Hi-Res), `.solid` (BBC display), `.standard(bbc:)` (picks between those two), `.bordered(_:fill:lineWidth:)`, `.ruled(top:bottom:fill:lineWidth:)`. Shapes: `line(into:cx:y:width:size:scale:style:)` behind one centred line of text, `rows(into:cx:first:last:width:scale:style:)` behind a short table, `bbcTitle(_:into:cx:cy:width:maxPixel:scale:style:)` behind a `BBCTitle` drawn with the same numbers, `box(into:x:y:w:h:scale:style:)` for the rest. Draw the panel first, then the text. |
+| `StripPicture` / `StripLook` | The key strip as a `CGImage`, for games that do not draw with a `SpriteBatch` (Revs, Repton): `StripPicture().image(StripLook(keys:hover:), width:)`. Kept until the keys, hover or width change. |
 | `BBCOverlay` | `drawLowBatteryBanner(percent:time:picW:y:into:)` (1024×768) and `drawLowBatteryBanner(percent:time:viewWidth:viewHeight:into:)` (viewport-scaled HUD coordinates) — non-blocking banner below top score bar. |
 
 ### `BBCHighScores`

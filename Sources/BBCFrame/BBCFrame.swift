@@ -161,6 +161,76 @@ public enum KeyStrip {
     }
 }
 
+/// The dark panels behind the text of a title page, so the scene moving behind it doesn't run through the
+/// letters. Pick a `Style`, then a shape: `line` behind one line of text, `rows` behind a short table,
+/// `bbcTitle` behind a `BBCTitle`, or `box` anywhere. Draw the panel first, then the text over it.
+public enum TitlePanel {
+    public struct Style: Equatable, Sendable {
+        public var fill: BBCRGBA
+        /// Lines along the top and bottom, and down the sides if `sides`; nil for none.
+        public var top: BBCRGBA?
+        public var bottom: BBCRGBA?
+        public var sides: Bool
+        public var lineWidth: Float
+
+        public init(fill: BBCRGBA, top: BBCRGBA? = nil, bottom: BBCRGBA? = nil, sides: Bool = false, lineWidth: Float = 2) {
+            self.fill = fill
+            self.top = top
+            self.bottom = bottom
+            self.sides = sides
+            self.lineWidth = lineWidth
+        }
+
+        /// 70% black, for a Hi-Res scene: it dims what is behind without hiding it.
+        public static let translucent = Style(fill: BBCRGBA(0, 0, 0, 0.7))
+        /// Solid black, for the BBC picture, whose own background is usually black.
+        public static let solid = Style(fill: BBCRGBA(0, 0, 0, 1))
+        /// `.solid` in the BBC picture and `.translucent` in Hi-Res.
+        public static func standard(bbc: Bool) -> Style { bbc ? .solid : .translucent }
+        /// A box with a line all round, as for a score table.
+        public static func bordered(_ edge: BBCRGBA, fill: BBCRGBA = translucent.fill, lineWidth: Float = 2) -> Style {
+            Style(fill: fill, top: edge, bottom: edge, sides: true, lineWidth: lineWidth)
+        }
+        /// A banner with a line above and one below.
+        public static func ruled(top: BBCRGBA, bottom: BBCRGBA, fill: BBCRGBA = translucent.fill, lineWidth: Float = 2) -> Style {
+            Style(fill: fill, top: top, bottom: bottom, lineWidth: lineWidth)
+        }
+    }
+
+    /// A panel of a given size, its lower left corner at (x, y). The lines go inside its edges.
+    public static func box<D: BBCFrameDrawer>(into b: inout D, x: Float, y: Float, w: Float, h: Float, scale s: Float = 1, style: Style) {
+        b.bbcRect(x: x, y: y, w: w, h: h, color: style.fill)
+        let t = style.lineWidth * s
+        if let c = style.top { b.bbcRect(x: x, y: y + h - t, w: w, h: t, color: c) }
+        if let c = style.bottom { b.bbcRect(x: x, y: y, w: w, h: t, color: c) }
+        if style.sides, let c = style.top ?? style.bottom {
+            b.bbcRect(x: x, y: y + t, w: t, h: h - 2 * t, color: c)
+            b.bbcRect(x: x + w - t, y: y + t, w: t, h: h - 2 * t, color: c)
+        }
+    }
+
+    /// Behind one line of text centred on `cx` with its baseline at `y`: `width` is the text's own width and
+    /// `size` its font size.
+    public static func line<D: BBCFrameDrawer>(into b: inout D, cx: Float, y: Float, width: Float, size: Float, scale s: Float = 1, style: Style) {
+        box(into: &b, x: cx - width / 2 - 14 * s, y: y - 0.45 * size - 4 * s, w: width + 28 * s, h: size * 1.45 + 8 * s, scale: s, style: style)
+    }
+
+    /// Behind rows of 18-point text such as the top three scores, the first baseline at `first` and the last at
+    /// `last`: `width` is the panel's own width.
+    public static func rows<D: BBCFrameDrawer>(into b: inout D, cx: Float, first: Float, last: Float, width: Float, scale s: Float = 1, style: Style) {
+        box(into: &b, x: cx - width / 2, y: last - 12 * s, w: width, h: first - last + 36 * s, scale: s, style: style)
+    }
+
+    /// Behind a `BBCTitle` drawn with the same `text`, `cx`, `cy`, `width` and `maxPixel`: the block letters on
+    /// their own black, as the BBC drew them.
+    public static func bbcTitle<D: BBCFrameDrawer>(_ text: String, into b: inout D, cx: Float, cy: Float, width: Float, maxPixel: Float,
+                                                   scale s: Float = 1, style: Style = .solid) {
+        guard !text.isEmpty else { return }
+        let cells = Float(text.count * 8 - 1), p = min(maxPixel, width / cells)
+        box(into: &b, x: cx - cells * p / 2 - 16 * s, y: cy - 5 * p, w: cells * p + 32 * s, h: 10 * p, scale: s, style: style)
+    }
+}
+
 /// Big blocky 8 x 8 BBC Micro MODE 2 character-cell title banner.
 public enum BBCTitle {
     public static let red = BBCRGBA(1, 0, 0, 1)
@@ -199,6 +269,17 @@ public enum BBCTitle {
         "Y": [0xcc, 0xcc, 0xcc, 0x78, 0x30, 0x30, 0x30, 0x00],
         "Z": [0xfe, 0x06, 0x0c, 0x18, 0x30, 0x60, 0xfe, 0x00],
         "-": [0x00, 0x00, 0x00, 0x7c, 0x00, 0x00, 0x00, 0x00],
+        "+": [0x00, 0x30, 0x30, 0xfc, 0x30, 0x30, 0x00, 0x00],
+        "0": [0x7c, 0xc6, 0xce, 0xd6, 0xe6, 0xc6, 0x7c, 0x00],
+        "1": [0x30, 0x70, 0x30, 0x30, 0x30, 0x30, 0xfc, 0x00],
+        "2": [0x7c, 0xc6, 0x06, 0x1c, 0x70, 0xc0, 0xfe, 0x00],
+        "3": [0x7c, 0xc6, 0x06, 0x3c, 0x06, 0xc6, 0x7c, 0x00],
+        "4": [0x1c, 0x3c, 0x6c, 0xcc, 0xfe, 0x0c, 0x0c, 0x00],
+        "5": [0xfe, 0xc0, 0xfc, 0x06, 0x06, 0xc6, 0x7c, 0x00],
+        "6": [0x3c, 0x60, 0xc0, 0xfc, 0xc6, 0xc6, 0x7c, 0x00],
+        "7": [0xfe, 0x06, 0x0c, 0x18, 0x30, 0x30, 0x30, 0x00],
+        "8": [0x7c, 0xc6, 0xc6, 0x7c, 0xc6, 0xc6, 0x7c, 0x00],
+        "9": [0x7c, 0xc6, 0xc6, 0x7e, 0x06, 0x0c, 0x78, 0x00],
     ]
 
     public static func draw<D: BBCFrameDrawer>(_ text: String, into b: inout D, cx: Float, cy: Float, width: Float, maxPixel: Float, rows: [BBCRGBA]) {

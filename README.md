@@ -128,6 +128,13 @@ targets: [
 | `Tools/UserGuide_Template.md` | Canonical 7-section Redbreva User Guide Markdown template (Hi-Res cover, Title Case headings, classic 8-bit comparison shot, player-facing only). |
 | `Tools/reframe_icon.swift` | `swift ~/Developer/BBCGameKit/Tools/reframe_icon.swift <in.png> <out.png> [cropInsetFraction]` — reframes static PNG icons onto the standard shadowed macOS squircle. |
 
+### Web Versions (`Web/`)
+
+`Web/` holds what the browser versions of the games share: the page, the stand-ins for Apple's frameworks, the build script and the
+test. It is not part of the Swift package. See [Web/README.md](Web/README.md).
+
+### The Guide Shim
+
 Per-game repositories keep a thin 11-line forwarding shim at `docs/guide/build_guide.py` so both `python3 docs/guide/build_guide.py` and `package_release.sh` delegate directly to `~/Developer/BBCGameKit/Tools/build_guide.py`:
 
 ```python

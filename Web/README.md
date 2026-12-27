@@ -1,0 +1,64 @@
+# The games in a web browser
+
+What the web versions of the games share. A game's own Swift source is compiled to WebAssembly and drawn with WebGL 2: the
+rules, screens, effects, input and sound are the Mac game's, with only the imports of Apple's frameworks changed. Nothing here is
+part of the `BBCGameKit` Swift package, and the Mac games do not use it.
+
+## Building a game
+
+In the game's own `Web` folder:
+
+```zsh
+./web.sh build                      # puts the site in ~/Developer/Builds/<Game>-Web/site (WEB_BUILD_DIR to change it)
+./web.sh serve                      # plays it on this Mac only, at the address it gives
+./web.sh test <pictures folder>     # plays it in a hidden, silent copy of Chrome, saving pictures as it goes
+```
+
+It needs a Mac with Xcode, the [swift.org](https://www.swift.org/install/macos/) 6.4.4 toolchain installed for the current user, that
+release's WebAssembly SDK (Xcode's own Swift can't build for the web), Node and Python. The test needs Google Chrome. The first
+build downloads binaryen from npm, to shrink the program. The game's `web.sh` looks for this repository in
+`~/Developer/BBCGameKit`; set `BBCGAMEKIT` if it is somewhere else.
+
+## Putting it on a web server
+
+Copy everything in `site`, including `.htaccess`. That file is for Apache: it allows WebAssembly to run and lets browsers keep the
+files. Any other server that can send plain files will do, if its security policy allows `'wasm-unsafe-eval'`. The build gzips the
+program and artwork and the page unpacks them, so the server need not compress anything. Each build marks its files with `?v=` and
+a code made from their contents, so browsers fetch new ones after a change.
+
+## What is here
+
+| Path | What |
+|---|---|
+| `web.sh` | Copies the game's source and the `BBCGameKit` release it uses, and builds, serves or tests the site |
+| `Sources/AppleShims` | Small stand-ins for the parts of Apple's frameworks the games use |
+| `Sources/Game` | Joins a game to the page |
+| `Sources/Exporter` | A Mac tool that saves the artwork, drawn by the game's own code |
+| `page` | The page: WebGL drawing, keys, mouse, controllers, sound, saved settings |
+| `test.mjs` | The browser test |
+
+## Adding a game
+
+This works for the games made on the Galaxian pattern: `GameScene`, `Effects`, `Batch`, `Input`, `Audio`, `Renderer`, `Atlas` and
+`Art` in `Sources/<Game>App`, and the rules in `Sources/<Game>Core`. The game's `Web` folder needs:
+
+| File | What |
+|---|---|
+| `game.sh` | The game's name, the files that draw its artwork, and its port for `serve` |
+| `look.js` | The shaders that are the game's own: the backdrop, the final picture and the strength of the glow |
+| `Join.swift` | `isTyping`, `testState` and `testSet`, as `Sources/Game/WebMain.swift` describes |
+| `test.mjs` | What the test needs to know about the game |
+| `web.sh` | The same few lines in every game, which call the `web.sh` here |
+
+Points to watch:
+
+- `Int` is 32 bits on the web. The build stops if it finds a shift that needs 64.
+- WebGL does not define `smoothstep` with its edges reversed, which Metal allows. Use `mstep` for those.
+- If the game calls something of Apple's that is not in `AppleShims`, the build says so. `String(format:)` there knows only the
+  forms its comment lists.
+
+## Differences from the Mac
+
+- The number keys `1` to `9`, `0`, `-` and `=` do the same as `F1` to `F12`, as browsers and Windows use some of those.
+- The reverb is a close imitation of the Mac's.
+- A controller has no battery warning, light bar colours or trigger resistance.

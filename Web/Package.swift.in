@@ -1,0 +1,22 @@
+// swift-tools-version: 5.10
+import PackageDescription
+
+// Made by web.sh, which puts the game's name in and copies the sources beside this file.
+let ext: [SwiftSetting] = [.enableExperimentalFeature("Extern")]
+
+let package = Package(
+    name: "GAMEWeb",
+    targets: [
+        .target(name: "AppleShims", swiftSettings: ext),
+        .target(name: "BBCFrame", dependencies: ["AppleShims"]),
+        .target(name: "BBCController", dependencies: ["AppleShims"]),
+        .target(name: "BBCHighScores", dependencies: ["AppleShims"]),
+        .target(name: "GAMECore", dependencies: ["AppleShims", "BBCHighScores"]),
+        .executableTarget(
+            name: "GAMEWeb",
+            dependencies: ["AppleShims", "BBCFrame", "BBCController", "BBCHighScores", "GAMECore"],
+            swiftSettings: ext,
+            linkerSettings: [.unsafeFlags(["-Xclang-linker", "-mexec-model=reactor", "-Xlinker", "--strip-debug"])]
+        ),
+    ]
+)

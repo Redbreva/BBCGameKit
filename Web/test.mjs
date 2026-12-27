@@ -1,0 +1,229 @@
+// Plays a built game in a separate, hidden, silent copy of Chrome: node test.mjs <site folder or address> <the game's test.mjs> <pictures folder>
+// The game's own test.mjs says what is different about it.
+import http from 'node:http';
+import { readFile, writeFile, mkdir, mkdtemp } from 'node:fs/promises';
+import { spawn } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const [site, about, out] = process.argv.slice(2);
+const { default: own } = await import(pathToFileURL(path.resolve(about)));
+await mkdir(out, { recursive: true });
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm', '.txt': 'text/plain' };
+const server = http.createServer(async (q, r) => {
+  const name = path.basename(new URL(q.url, 'http://x').pathname) || 'index.html';
+  try {
+    const b = await readFile(path.join(site, name));
+    r.writeHead(200, { 'content-type': TYPES[path.extname(name)] ?? 'application/octet-stream' }).end(b);
+  } catch { r.writeHead(404).end(); }
+}).listen(0, '127.0.0.1');
+await new Promise(d => server.once('listening', d));
+const page = /^http/.test(site) ? site : 'http://127.0.0.1:' + server.address().port + '/';
+
+const profile = await mkdtemp(path.join(tmpdir(), 'game-web-'));
+const chrome = spawn('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ['--headless=new', '--remote-debugging-port=0',
+  '--user-data-dir=' + profile, '--no-first-run', '--mute-audio', '--use-angle=metal', '--window-size=1024,832', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+const wsUrl = await new Promise((d, f) => {
+  let s = '';
+  chrome.stderr.on('data', b => { s += b; const m = s.match(/ws:\/\/\S+/); if (m) d(m[0]); });
+  setTimeout(() => f(new Error('Chrome did not start: ' + s)), 20000);
+});
+const ws = new WebSocket(wsUrl);
+await new Promise(d => ws.addEventListener('open', d));
+let id = 0;
+const waiting = new Map(), problems = [], logs = [];
+ws.addEventListener('message', e => {
+  const m = JSON.parse(e.data);
+  if (m.id) { const w = waiting.get(m.id); waiting.delete(m.id); m.error ? w[1](new Error(JSON.stringify(m.error))) : w[0](m.result); }
+  if (m.method === 'Runtime.exceptionThrown') problems.push(m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text);
+  if (m.method === 'Runtime.consoleAPICalled') (m.params.type === 'error' ? problems : logs).push(m.params.args.map(a => a.value ?? a.description).join(' '));
+});
+let session;
+// Every step has a time limit, so a hang is reported and not waited for.
+const send = (method, params = {}) => new Promise((a, b) => {
+  const n = ++id, late = setTimeout(() => b(new Error('no answer in 60 s: ' + method + ' ' + JSON.stringify(params).slice(0, 160))), 60000);
+  waiting.set(n, [v => { clearTimeout(late); a(v); }, e => { clearTimeout(late); b(e); }]);
+  ws.send(JSON.stringify({ id: n, method, params, sessionId: session }));
+});
+const sleep = ms => new Promise(d => setTimeout(d, ms));
+const results = [];
+const say = line => { results.push(line); console.log(line); };
+const check = (name, ok, detail = '') => say([ok ? 'ok  ' : 'FAIL', name, detail].join(' '));
+
+try {
+  const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
+  session = (await send('Target.attachToTarget', { targetId, flatten: true })).sessionId;
+  await send('Runtime.enable');
+  await send('Page.enable');
+  await send('Emulation.setDeviceMetricsOverride', { width: 1024, height: 832, deviceScaleFactor: 2, mobile: false });
+  const js = async expression => {
+    const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true, userGesture: true });
+    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? 'script failed');
+    return r.result.value;
+  };
+  const open = async () => {
+    await send('Page.navigate', { url: page });
+    for (let i = 0; i < 200; i++) { await sleep(50); if (await js('!!window.webGame || /Sorry/.test(document.body.innerText)')) break; }
+    if (!(await js('!!window.webGame'))) throw new Error('did not start: ' + await js('document.body.innerText') + ' ' + problems.join(' | '));
+  };
+  const state = async () => { const s = await js('[0,1,2,3,4,5,6,7].map(i => webGame.game.test_state(i))');
+    return { score: s[0], lives: s[1], wave: s[2], aliens: s[3], phase: s[4], display: s[5], paused: s[6], x: s[7] }; };
+  const key = async (code, key, down) => send('Input.dispatchKeyEvent', { type: down ? 'keyDown' : 'keyUp', code, key,
+    windowsVirtualKeyCode: key.length === 1 ? key.toUpperCase().charCodeAt(0) : 0, ...(down && key.length === 1 ? { text: key } : {}) });
+  const tap = async (code, k) => { await key(code, k, true); await sleep(50); await key(code, k, false); await sleep(60); };
+  const click = async (x, y) => { for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }); await sleep(80); };
+  const shoot = async (name, before = 'webGame.step(0)') => {
+    const d = await js(`(() => { ${before}; return document.getElementById('screen').toDataURL('image/png'); })()`);
+    await writeFile(path.join(out, name + '.png'), Buffer.from(d.split(',')[1], 'base64'));
+  };
+
+  // 1. The same pictures as the Mac's --snapshot.
+  await open();
+  check('starts in the BBC picture', (await state()).display === 2);
+  say('     first load ' + Math.round(await js('webGame.stats.loadMs')) + ' ms');
+  await js("window.testHold = true; localStorage.setItem(document.body.dataset.game + '.setting.displayMode', 'i:0')");
+  await open();
+  check('remembers Hi-Res', (await state()).display === 0);
+  await js('window.testHold = true; for (let i = 0; i < 180; i++) webGame.step(1/60)');
+  const f = n => `webGame.game.game_key([122,120,99,118,96,97,98,100,101,109,103,111][${n - 1}],1,0); webGame.step(1/60); webGame.game.game_key([122,120,99,118,96,97,98,100,101,109,103,111][${n - 1}],0,0)`;
+  await shoot('00_title');
+  await shoot('10_title_micro', f(12));
+  await shoot('scoring_micro', f(7));
+  await shoot('05_scoring', f(12));
+  await shoot('01_high_scores', f(5));
+  await shoot('controls', f(6));
+
+  // 2. A real game, on the keyboard, in real time.
+  await open();
+  await js('window.testHold = false');
+  await tap('Space', ' ');
+  await sleep(400);
+  check('Space starts a game', (await state()).phase !== 0);
+  await sleep(2500);
+  const x0 = (await state()).x;
+  await key('ArrowRight', 'ArrowRight', true); await sleep(500); await key('ArrowRight', 'ArrowRight', false);
+  const x1 = (await state()).x;
+  check('right arrow moves the ship', x1 > x0 + own.stepRight, x0 + ' to ' + x1);
+  await key('Space', ' ', true);
+  for (let i = 0; i < 6; i++) { const k = i % 2 ? 'ArrowRight' : 'ArrowLeft'; await key(k, k, true); await sleep(900); await key(k, k, false); }
+  await key('Space', ' ', false);
+  const s = await state();
+  check('firing scores points', s.score > 0, JSON.stringify(s));
+  await js('window.testHold = true');
+  await shoot('play_hires');
+  await js('window.testHold = false');
+  await tap('Digit2', '2');
+  check('2 pauses, as F2', (await state()).paused === 1);
+  await js('window.testHold = true'); await shoot('paused'); await js('window.testHold = false');
+  await tap('F2', 'F2');
+  check('F2 carries on', (await state()).paused === 0);
+  await click(1024 * 11.5 / 12, 800);
+  check('clicking F12 on the strip changes the picture', (await state()).display === 2);
+  await js('window.testHold = true'); await shoot('play_bbc'); await js('window.testHold = false');
+  await js("window.dispatchEvent(new Event('blur'))");
+  await sleep(100);
+  check('leaving the page pauses', (await state()).paused === 1);
+  await tap('F1', 'F1');
+
+  // 3. Sound: is it running, heard, and unbroken?
+  const heard = await js(`(async () => {
+    const c = webGame.sound(); if (!c) return null;
+    let peak = 0;
+    webGame.game.game_key(49, 1, 32);
+    for (let i = 0; i < 400; i++) { if (i % 40 === 0) { webGame.game.game_key(49, 0, 0); webGame.game.game_key(49, 1, 32); } webGame.step(1 / 100); const p = webGame.game.audio_render(480); const a = new Float32Array(webGame.game.memory.buffer, p, 960); for (const v of a) peak = Math.max(peak, Math.abs(v)); }
+    webGame.game.game_key(49, 0, 0);
+    const m0 = webGame.stats.soundMissed; await new Promise(d => setTimeout(d, 3000));
+    return { state: c.state, rate: c.sampleRate, peak, missed: webGame.stats.soundMissed - m0, delay: Math.round(1000 * (c.baseLatency + (c.outputLatency || 0) + 0.05)) };
+  })()`);
+  check('sound is running', heard?.state === 'running' && heard.peak > 0.01, JSON.stringify(heard));
+
+  // 4. A high score: played to the end, typed, saved and still there after reloading.
+  await js('window.testHold = true');
+  await js(own.goodScore);
+  for (let i = 0; i < 600 && (await state()).phase !== 2; i++) await js('for (let i = 0; i < 60; i++) webGame.step(1/60)');
+  check('a good score asks for initials', (await state()).phase === 2, JSON.stringify(await state()));
+  await js('window.testHold = true'); await shoot('initials'); await js('window.testHold = false');
+  for (const c of 'M4K') await tap(c === '4' ? 'Digit4' : 'Key' + c, c.toLowerCase());
+  await tap('Enter', 'Enter');
+  await sleep(200);
+  const saved = await js("localStorage.getItem(document.body.dataset.game + './saves/' + document.title + '/highscores.json')");
+  check('the initials are saved, digits and all', /"M4K"/.test(saved ?? ''), (saved ?? 'nothing').slice(0, 120));
+  await open();
+  await js('window.testHold = true'); await shoot('after_reload', f(5)); await js('window.testHold = false');
+
+  // 5. Speed, in Hi-Res with the title running, then in play.
+  if ((await state()).display === 2) await tap('F12', 'F12');
+  await tap('F1', 'F1');
+  await sleep(1500);
+  await js('Object.assign(webGame.stats, { frames: 0, work: 0, worst: 0 })');
+  await key('Space', ' ', true); await sleep(6000); await key('Space', ' ', false);
+  const st = await js('({ ...webGame.stats })');
+  say('     Hi-Res play: ' + (st.frames / 6).toFixed(0) + ' frames a second, ' + (st.work / st.frames).toFixed(2) + ' ms of work each, worst ' + st.worst.toFixed(1) + ' ms');
+  say('     graphics: ' + await js("(() => { const g = webGame.renderer.gl, e = g.getExtension('WEBGL_debug_renderer_info'); return g.getParameter(e.UNMASKED_RENDERER_WEBGL) + ', GL error ' + g.getError(); })()"));
+
+  // 6. The mouse, then a pretend controller.
+  await tap('F11', 'F11');
+  await tap('F8', 'F8');
+  await tap('F1', 'F1');
+  await sleep(2600);
+  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 400, y: 500 });
+  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 300, y: 500 });
+  await sleep(1000);
+  const mx = (await state()).x;
+  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 700, y: 500 });
+  await sleep(1000);
+  check('the ship follows the mouse', (await state()).x > mx + own.mouseRight, mx.toFixed(0) + ' to ' + (await state()).x.toFixed(0));
+  await tap('F11', 'F11');
+  await js(`window.pad = { index: 0, connected: true, mapping: 'standard', id: 'DualSense Wireless Controller (Vendor: 054c)', axes: [0,0,0,0],
+    buttons: Array.from({ length: 17 }, () => ({ value: 0 })), vibrationActuator: { playEffect: async () => { window.rumbles = (window.rumbles || 0) + 1; } } };
+    navigator.getGamepads = () => [window.pad]`);
+  await sleep(100);
+  await tap('F8', 'F8');
+  const press = async b => { await js('pad.buttons[' + b + '].value = 1'); await sleep(120); await js('pad.buttons[' + b + '].value = 0'); await sleep(120); };
+  await press(0);
+  check('the controller starts a game', (await state()).phase !== 0);
+  await sleep(2600);
+  const p0 = (await state()).x;
+  await js('pad.axes[0] = 1; pad.buttons[7].value = 1'); await sleep(700); await js('pad.axes[0] = 0; pad.buttons[7].value = 0');
+  check('its stick moves the ship', (await state()).x > p0 + own.stickRight);
+  await js('window.testHold = true; pad.buttons[7].value = 1; for (let i = 0; i < 7200 && !window.rumbles; i++) webGame.step(1/60); pad.buttons[7].value = 0; window.testHold = false');
+  check('it rumbles', await js('window.rumbles > 0'));
+  await press(9);
+  check('Options pauses', (await state()).paused === 1);
+  await press(9);
+  await js('navigator.getGamepads = () => []'); await sleep(200);
+  check('unplugging it pauses the game', (await state()).paused === 1);
+
+  // 7. Forty minutes of play at full tilt, in both pictures, to find any rare crash. One minute at a time, drawing one
+  // frame in sixty: drawing them all with no pause for the screen fills the graphics queue, which real play never does.
+  await tap('F1', 'F1');
+  await js(`window.testHold = true; window.soak = { i: 0, wave: 0, games: 1, phases: {} };
+    window.realDraw = webGame.renderer.draw; webGame.renderer.draw = (...a) => { if (soak.i % 60 === 0) realDraw(...a); };
+    window.minute = () => {
+      const g = webGame.game, press = c => { g.game_key(c, 1, 0); webGame.step(1 / 60); g.game_key(c, 0, 0); };
+      for (const end = soak.i + 3600; soak.i < end; soak.i++) {
+        const i = soak.i;
+        if (i % 90 === 0) { g.game_key(i % 180 ? 123 : 124, 1, 0); g.game_key(i % 180 ? 124 : 123, 0, 0); g.game_key(49, 0, 0); g.game_key(49, 1, 32); }
+        ${own.keepGoing}
+        if (i % 20000 === 19999) press(111);
+        webGame.step(1 / 60);
+        soak.wave = Math.max(soak.wave, g.test_state(2)); soak.phases[g.test_state(4)] = 1;
+        if (g.test_state(4) === 2) press(36);
+        if (g.test_state(4) === 0) { press(122); soak.games++; }
+      }
+      return g.memory.buffer.byteLength / 1048576;
+    }`);
+  const before = Date.now(), memory = [];
+  for (let m = 0; m < 40; m++) memory.push(await js('minute()'));
+  await js('webGame.renderer.draw = realDraw; window.testHold = false');
+  check('forty minutes of play without a crash', true, JSON.stringify({ ...(await js('({ wave: soak.wave, games: soak.games, phases: Object.keys(soak.phases).join() })')),
+    memoryMB: [memory[0], memory[20], memory[39]], seconds: Math.round((Date.now() - before) / 1000) }));
+  check('no errors in the page', problems.length === 0, problems.slice(0, 5).join(' | '));
+} catch (e) {
+  say('FAIL ' + e.stack + '\n' + problems.slice(0, 5).join('\n'));
+} finally {
+  if (logs.length) console.log('logs: ' + logs.slice(0, 5).join(' | '));
+  ws.close(); chrome.kill(); server.close();
+  process.exit(results.some(r => r.startsWith('FAIL')) ? 1 : 0);
+}

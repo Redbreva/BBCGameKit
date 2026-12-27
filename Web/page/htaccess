@@ -1,0 +1,9 @@
+# Apache settings for the game's folder only. They replace the site's own security policy here, because
+# running WebAssembly needs 'wasm-unsafe-eval'. Everything else is tighter than the site's: nothing from other hosts.
+<IfModule mod_headers.c>
+  Header set Content-Security-Policy "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
+  # Every file is asked for with ?v=<build>, so it can be kept for a year (scripts already are, by the site's rules).
+  <FilesMatch "\.(bin|txt)$">
+    Header set Cache-Control "public, max-age=31536000, immutable"
+  </FilesMatch>
+</IfModule>

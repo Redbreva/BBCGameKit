@@ -7,8 +7,9 @@ WEB="${1:A}"
 GAME="${WEB:h}"
 DO="${2:-build}"
 source "$WEB/game.sh"
-ID="${NAME:l}"
-BUILD="${WEB_BUILD_DIR:-$HOME/Developer/Builds/$NAME-Web}"
+MODULE="${NAME// /}"            # Rocket Raid's modules are RocketRaidApp and RocketRaidCore, and its builds go in Rocket-Raid-Web
+ID="${MODULE:l}"
+BUILD="${WEB_BUILD_DIR:-$HOME/Developer/Builds/${NAME// /-}-Web}"
 SITE="$BUILD/site"
 
 case "$DO" in
@@ -33,19 +34,19 @@ swift package --package-path "$GAME" --scratch-path "$BUILD/.kit" resolve
 KIT="$BUILD/.kit/checkouts/BBCGameKit"
 NEW="$BUILD/.new"
 rm -rf "$NEW"
-mkdir -p "$NEW"/package/Sources/{AppleShims,BBCFrame,BBCController,BBCHighScores,"$NAME"Core,"$NAME"Web} "$NEW/exporter/Sources/Exporter"
+mkdir -p "$NEW"/package/Sources/{AppleShims,BBCFrame,BBCController,BBCHighScores,"$MODULE"Core,"$MODULE"Web} "$NEW/exporter/Sources/Exporter"
 APPLE='AppKit|AVFoundation|Accelerate|CoreGraphics|CoreHaptics|CoreText|Foundation|GameController|Metal|MetalKit|QuartzCore|os|simd'
 web() { sed -E -e "s/^import ($APPLE)$/import AppleShims/" -e 's/Double\(1 << 53\)/9007199254740992.0/' "$1"; }
-FROM="$GAME/Sources/${NAME}App"
+FROM="$GAME/Sources/${MODULE}App"
 TO="$NEW/package/Sources"
-APP="$TO/${NAME}Web"
+APP="$TO/${MODULE}Web"
 
 for m in BBCFrame BBCController BBCHighScores; do web "$KIT/Sources/$m/$m.swift" > "$TO/$m/$m.swift"; done
 # How soft and dark the picture behind a title page is; the page does the blurring. Older releases have none.
 { echo 'import AppleShims'; echo 'public enum TitleBackdrop {'
   grep -hE '^    public static let (blur|fade|linearFade): ' "$KIT/Sources/BBCFrame/TitleBackdrop.swift" 2>/dev/null || echo '    public static let blur: Float = 0'
   echo '}'; } > "$TO/BBCFrame/TitleBackdrop.swift"
-for f in "$GAME/Sources/${NAME}Core"/*.swift; do web "$f" > "$TO/${NAME}Core/${f:t}"; done
+for f in "$GAME/Sources/${MODULE}Core"/*.swift; do web "$f" > "$TO/${MODULE}Core/${f:t}"; done
 for f in GameScene Effects Batch Input Audio; do web "$FROM/$f.swift" > "$APP/$f.swift"; done
 # The parts of three more files that are not tied to Metal or Core Graphics.
 web "$FROM/Renderer.swift" | sed '/^final class Renderer/,$d' > "$APP/FrameData.swift"
@@ -55,7 +56,7 @@ if grep -rnE '<< *(3[2-9]|[45][0-9]|6[0-3])' "$TO"; then echo "A shift above nee
 
 cp "$KIT_WEB"/Sources/AppleShims/*.swift "$TO/AppleShims/"
 cp "$KIT_WEB"/Sources/Game/*.swift "$WEB/Join.swift" "$APP/"
-sed "s/GAME/$NAME/g" "$KIT_WEB/Package.swift.in" > "$NEW/package/Package.swift"
+sed "s/GAME/$MODULE/g" "$KIT_WEB/Package.swift.in" > "$NEW/package/Package.swift"
 # Only files that have changed are replaced, so that Swift need not compile the rest again.
 rsync -rc --delete "$NEW/package/" "$BUILD/package/"
 
@@ -74,7 +75,7 @@ cp "$BUILD/atlas.txt" "$SITE/atlas.txt"
 # ---- The program, made smaller by binaryen.
 wasm() { "$SWIFT" build -c release --swift-sdk "$SDK" --package-path "$BUILD/package" --scratch-path "$BUILD/.build" "$@"; }
 wasm
-cp "$(wasm --show-bin-path)/${NAME}Web.wasm" "$BUILD/$ID.wasm"
+cp "$(wasm --show-bin-path)/${MODULE}Web.wasm" "$BUILD/$ID.wasm"
 [[ -x "$TOOLS/node_modules/.bin/wasm-opt" ]] || npm install --silent --no-fund --no-audit --prefix "$TOOLS" binaryen
 "$TOOLS/node_modules/.bin/wasm-opt" -O3 --enable-bulk-memory --enable-sign-ext --enable-nontrapping-float-to-int --enable-mutable-globals --enable-multivalue --enable-reference-types --strip-debug --strip-producers "$BUILD/$ID.wasm" -o "$BUILD/$ID.opt.wasm"
 gzip -9 -n -c "$BUILD/$ID.opt.wasm" > "$SITE/$ID.bin"

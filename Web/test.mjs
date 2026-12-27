@@ -175,11 +175,11 @@ try {
   await click(512, 400);
   check('with MOUSE a click starts a game', (await state()).phase !== 0);
   await sleep(2600);
-  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 400, y: 500 });
-  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 300, y: 500 });
+  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 400, y: own.mouseY ?? 500 });
+  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 300, y: own.mouseY ?? 500 });
   await sleep(1000);
   const mx = (await state()).x;
-  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 700, y: 500 });
+  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 700, y: own.mouseY ?? 500 });
   await sleep(own.mouseTurn ?? 1000);
   check('the ship follows the mouse', (await state()).x > mx + own.mouseRight, mx.toFixed(0) + ' to ' + (await state()).x.toFixed(0));
   await tap('F11', 'F11');

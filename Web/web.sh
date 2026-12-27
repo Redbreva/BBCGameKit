@@ -48,6 +48,8 @@ for m in BBCFrame BBCController BBCHighScores; do web "$KIT/Sources/$m/$m.swift"
   echo '}'; } > "$TO/BBCFrame/TitleBackdrop.swift"
 for f in "$GAME/Sources/${MODULE}Core"/*.swift; do web "$f" > "$TO/${MODULE}Core/${f:t}"; done
 for f in GameScene Effects Batch Input Audio; do web "$FROM/$f.swift" > "$APP/$f.swift"; done
+# Artwork files the game itself reads something from; the pictures in them are left out, as the atlas has them.
+for f in ${USES:-}; do web "$FROM/$f.swift" | sed -E 's/"[A-Za-z0-9+\/=]{200,}"/""/' > "$APP/$f.swift"; done
 # The parts of three more files that are not tied to Metal or Core Graphics.
 web "$FROM/Renderer.swift" | sed '/^final class Renderer/,$d' > "$APP/FrameData.swift"
 web "$FROM/Atlas.swift" | sed '/^\/\/\/ Builds the single texture atlas/,$d' > "$APP/AtlasTypes.swift"
@@ -68,7 +70,8 @@ import PackageDescription
 let package = Package(name: "Exporter", platforms: [.macOS(.v14)], targets: [.executableTarget(name: "Exporter")])' > "$NEW/exporter/Package.swift"
 rsync -rc --delete "$NEW/exporter/" "$BUILD/exporter/"
 rm -rf "$NEW"
-swift run -c release --package-path "$BUILD/exporter" --scratch-path "$BUILD/.exporter" Exporter "$BUILD"
+# Without this, a game that keeps pictures in a dictionary would have them in a different order each time.
+SWIFT_DETERMINISTIC_HASHING=1 swift run -c release --package-path "$BUILD/exporter" --scratch-path "$BUILD/.exporter" Exporter "$BUILD"
 gzip -9 -n -c "$BUILD/atlas.raw" > "$SITE/atlas.bin"
 cp "$BUILD/atlas.txt" "$SITE/atlas.txt"
 

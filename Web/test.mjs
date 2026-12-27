@@ -114,7 +114,8 @@ try {
   await js('window.testHold = true');
   await shoot('play_hires');
   await js('window.testHold = false');
-  for (const [name, code, k, which] of own.numberKeys ?? []) {
+  for (const [name, code, k, which, before] of own.numberKeys ?? []) {
+    if (before) await js(before);
     const n = await js(`webGame.game.test_state(${which})`);
     await tap(code, k);
     check(name, (await js(`webGame.game.test_state(${which})`)) < n);
@@ -204,11 +205,15 @@ try {
   const p0 = (await state()).x;
   await js('pad.axes[0] = 1; pad.buttons[7].value = 1'); await sleep(700); await js('pad.axes[0] = 0; pad.buttons[7].value = 0');
   check('its stick moves the ship', (await state()).x > p0 + own.stickRight);
-  await js('window.testHold = true; pad.buttons[7].value = 1; for (let i = 0; i < 7200 && !window.rumbles; i++) webGame.step(1/60); pad.buttons[7].value = 0; window.testHold = false');
+  // Not drawn, as that many frames at once would fill the graphics queue and hold up the presses that follow.
+  await js(`window.testHold = true; window.realDraw = webGame.renderer.draw; webGame.renderer.draw = () => {}; pad.buttons[7].value = 1;
+    for (let i = 0; i < 7200 && !window.rumbles; i++) webGame.step(1/60);
+    pad.buttons[7].value = 0; webGame.renderer.draw = realDraw; window.testHold = false`);
   check('it rumbles', await js('window.rumbles > 0'));
   await press(9);
   check('Options pauses', (await state()).paused === 1);
   await press(9);
+  check('and carries on', (await state()).paused === 0);
   await js('navigator.getGamepads = () => []'); await sleep(200);
   check('unplugging it pauses the game', (await state()).paused === 1);
 
@@ -234,7 +239,7 @@ try {
   const before = Date.now(), memory = [];
   for (let m = 0; m < 40; m++) memory.push(await js('minute()'));
   await js('webGame.renderer.draw = realDraw; window.testHold = false');
-  check('forty minutes of play without a crash', true, JSON.stringify({ ...(await js('({ ...soak, phases: Object.keys(soak.phases).join() })')),
+  check('forty minutes of play without a crash', await js('soak.games > 1'), JSON.stringify({ ...(await js('({ ...soak, phases: Object.keys(soak.phases).join() })')),
     memoryMB: [memory[0], memory[20], memory[39]], seconds: Math.round((Date.now() - before) / 1000) }));
   check('no errors in the page', problems.length === 0, problems.slice(0, 5).join(' | '));
 } catch (e) {

@@ -114,8 +114,13 @@ try {
   await js('window.testHold = true');
   await shoot('play_hires');
   await js('window.testHold = false');
-  await tap('Digit2', '2');
-  check('2 pauses, as F2', (await state()).paused === 1);
+  for (const [name, code, k, which] of own.numberKeys ?? []) {
+    const n = await js(`webGame.game.test_state(${which})`);
+    await tap(code, k);
+    check(name, (await js(`webGame.game.test_state(${which})`)) < n);
+  }
+  if (own.numberKeys) await tap('KeyP', 'p'); else await tap('Digit2', '2');
+  check(own.numberKeys ? 'P pauses' : '2 pauses, as F2', (await state()).paused === 1);
   await js('window.testHold = true'); await shoot('paused'); await js('window.testHold = false');
   await tap('F2', 'F2');
   check('F2 carries on', (await state()).paused === 0);
@@ -148,7 +153,7 @@ try {
   for (const c of 'M4K') await tap(c === '4' ? 'Digit4' : 'Key' + c, c.toLowerCase());
   await tap('Enter', 'Enter');
   await sleep(200);
-  const saved = await js("localStorage.getItem(document.body.dataset.game + './saves/' + document.title + '/highscores.json')");
+  const saved = await js(`localStorage.getItem(document.body.dataset.game + './saves/' + ${own.saves ? JSON.stringify(own.saves) : 'document.title'} + '/highscores.json')`);
   check('the initials are saved, digits and all', /"M4K"/.test(saved ?? ''), (saved ?? 'nothing').slice(0, 120));
   await open();
   await js('window.testHold = true'); await shoot('after_reload', f(5)); await js('window.testHold = false');

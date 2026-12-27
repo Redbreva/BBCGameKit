@@ -46,7 +46,7 @@ This works for the games made on the Galaxian pattern: `GameScene`, `Effects`, `
 |---|---|
 | `game.sh` | The game's name, the files that draw its artwork, and its port for `serve`. A space in the name is left out of the module names (`RocketRaidApp`) and is a hyphen in the build folder (`Rocket-Raid-Web`) |
 | `look.js` | The shaders that are the game's own: the backdrop, the final picture and the strength of the glow. `smooth = true` if its BBC picture uses the smooth sampler |
-| `Join.swift` | `isTyping`, `testState` and `testSet`, as `Sources/Game/WebMain.swift` describes |
+| `Join.swift` | `isTyping`, `testState` and `testSet`, as `Sources/Game/WebMain.swift` describes, and `numberKeysInPlay` if the game uses number keys itself |
 | `test.mjs` | What the test needs to know about the game |
 | `web.sh` | The same few lines in every game, which call the `web.sh` here |
 
@@ -62,7 +62,8 @@ Points to watch:
 
 ## Differences from the Mac
 
-- The number keys `1` to `9`, `0`, `-` and `=` do the same as `F1` to `F12`, as browsers and Windows use some of those.
+- The number keys `1` to `9`, `0`, `-` and `=` do the same as `F1` to `F12`, as browsers and Windows use some of those. A game that has
+  its own use for some keeps them in play: `1`, `2` and `3` fire Missile Command's batteries.
 - While `Ctrl` is held, letter keys belong to the browser (on Windows, `Ctrl+W` closes the tab). In games that fire with `Ctrl`, use
   another fire key when steering with `W A S D`.
 - The reverb is a close imitation of the Mac's.

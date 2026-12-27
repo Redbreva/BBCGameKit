@@ -59,6 +59,11 @@ final class WebGame: GameSceneHost {
     }
 }
 
+/// How many number keys, counting from 1, a game uses in play. Games that use some have a `numberKeysInPlay` of their own in Join.swift.
+protocol MaybeNumberKeys {}
+extension MaybeNumberKeys { var numberKeysInPlay: Int { 0 } }
+extension WebGame: MaybeNumberKeys {}
+
 nonisolated(unsafe) var game: WebGame!
 nonisolated(unsafe) var inbox = UnsafeMutableRawPointer.allocate(byteCount: 1 << 18, alignment: 16)
 
@@ -85,9 +90,9 @@ public func gameKey(_ code: Int32, _ down: Int32, _ character: Int32) {
     game.input.keyDown(UInt16(code), characters: text)
 }
 
-/// 1 while initials are being typed, when the number keys are letters of a name and not function keys.
+/// How many of the number keys, counting from 1, are the game's own now and not function keys: all twelve while initials are typed.
 @_expose(wasm, "game_typing") @_cdecl("game_typing")
-public func gameTyping() -> Int32 { game.isTyping ? 1 : 0 }
+public func gameTyping() -> Int32 { game.isTyping ? 12 : Int32(game.numberKeysInPlay) }
 
 @_expose(wasm, "game_modifiers") @_cdecl("game_modifiers")
 public func gameModifiers(_ shift: Int32, _ control: Int32) {

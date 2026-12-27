@@ -72,15 +72,16 @@ const KEYS = {
 };
 // 1 to 0, - and = do the same as F1 to F12, for keyboards and browsers that keep those for themselves.
 const NUMBERS = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0', 'Minus', 'Equal'];
+const NUMBER_CODES = [18, 19, 20, 21, 23, 22, 26, 28, 25, 29, 27, 24];   // what they are on a Mac
 const held = new Map();
 
 function keyDown(e) {
   if (e.metaKey || e.altKey) return;
   wakeSound();
   game.game_modifiers(e.shiftKey, e.ctrlKey);
-  const typing = game.game_typing(), n = NUMBERS.indexOf(e.code);
+  const n = NUMBERS.indexOf(e.code);
   let code = KEYS[e.code];
-  if (n >= 0) code = typing ? 200 + n : KEYS['F' + (n + 1)];
+  if (n >= 0) code = n < game.game_typing() ? NUMBER_CODES[n] : KEYS['F' + (n + 1)];
   if (code === undefined || (e.ctrlKey && e.key.length === 1)) return;
   e.preventDefault();
   if (e.repeat) return;

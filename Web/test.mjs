@@ -105,6 +105,7 @@ try {
   await key('ArrowRight', 'ArrowRight', true); await sleep(500); await key('ArrowRight', 'ArrowRight', false);
   const x1 = (await state()).x;
   check('right arrow moves the ship', x1 > x0 + own.stepRight, x0 + ' to ' + x1);
+  if (own.beforeFiring) await js(own.beforeFiring);
   await key('Space', ' ', true);
   for (let i = 0; i < 6; i++) { const k = i % 2 ? 'ArrowRight' : 'ArrowLeft'; await key(k, k, true); await sleep(900); await key(k, k, false); }
   await key('Space', ' ', false);
@@ -179,7 +180,7 @@ try {
   await sleep(1000);
   const mx = (await state()).x;
   await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 700, y: 500 });
-  await sleep(1000);
+  await sleep(own.mouseTurn ?? 1000);
   check('the ship follows the mouse', (await state()).x > mx + own.mouseRight, mx.toFixed(0) + ' to ' + (await state()).x.toFixed(0));
   await tap('F11', 'F11');
   await js(`window.pad = { index: 0, connected: true, mapping: 'standard', id: 'DualSense Wireless Controller (Vendor: 054c)', axes: [0,0,0,0],
@@ -226,7 +227,7 @@ try {
   const before = Date.now(), memory = [];
   for (let m = 0; m < 40; m++) memory.push(await js('minute()'));
   await js('webGame.renderer.draw = realDraw; window.testHold = false');
-  check('forty minutes of play without a crash', true, JSON.stringify({ ...(await js('({ wave: soak.wave, games: soak.games, phases: Object.keys(soak.phases).join() })')),
+  check('forty minutes of play without a crash', true, JSON.stringify({ ...(await js('({ ...soak, phases: Object.keys(soak.phases).join() })')),
     memoryMB: [memory[0], memory[20], memory[39]], seconds: Math.round((Date.now() - before) / 1000) }));
   check('no errors in the page', problems.length === 0, problems.slice(0, 5).join(' | '));
 } catch (e) {

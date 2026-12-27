@@ -4,6 +4,9 @@ import BBCFrame
 @_extern(wasm, module: "env", name: "js_draw")
 func js_draw(_ world: Int32, _ worldCount: Int32, _ hud: Int32, _ hudCount: Int32, _ overlay: Int32, _ overlayCount: Int32, _ uniforms: Int32)
 
+@_extern(wasm, module: "env", name: "js_field")
+func js_field(_ pixels: Int32, _ width: Int32, _ height: Int32)
+
 /// The artwork's layout, read from atlas.txt. The pixels go straight from the page to WebGL.
 final class Atlas {
     private(set) var width = 1
@@ -50,6 +53,11 @@ final class Renderer {
     init(atlas: Atlas) { self.atlas = atlas }
 
     func setEmptyField() {}
+
+    /// The shape of the ground, for games whose backdrop needs it: four numbers for each pixel. The game's Join.swift calls this.
+    func setField(_ pixels: [Float], width: Int, height: Int) {
+        pixels.withUnsafeBytes { js_field(wasmAddress($0.baseAddress), Int32(width), Int32(height)) }
+    }
 
     func render(_ frame: FrameData) {
         func put(_ v: SIMD4<Float>, _ i: Int) { for k in 0..<4 { uniforms[i + k] = v[k] } }

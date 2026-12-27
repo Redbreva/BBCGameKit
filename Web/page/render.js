@@ -30,6 +30,7 @@ float mstep(float from, float to, float x) {
 // Every game's backdrop is given the same numbers (TerrainUniforms in the Mac game).
 const BACKDROP = HEAD + `
 uniform vec4 u[23];
+uniform sampler2D field;              // the shape of the ground, in the games that have one
 #define cam u[0]
 #define params u[1]
 #define level u[2]
@@ -178,12 +179,21 @@ export function makeRenderer(canvas, art) {
     return s;
   }
   const linear = sampler(gl.LINEAR, gl.LINEAR), nearest = sampler(gl.NEAREST, gl.NEAREST),
-    mip = sampler(gl.LINEAR_MIPMAP_LINEAR, gl.LINEAR, true);
+    mip = sampler(gl.LINEAR_MIPMAP_LINEAR, gl.LINEAR, true), around = sampler(gl.LINEAR, gl.LINEAR);
+  gl.samplerParameteri(around, gl.TEXTURE_WRAP_S, gl.REPEAT);
 
   const artTex = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, artTex);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.SRGB8_ALPHA8, art.width, art.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, art.pixels);
   gl.generateMipmap(gl.TEXTURE_2D);
+
+  let fieldTex = null;
+  function setField(pixels, w, h) {
+    fieldTex ??= gl.createTexture();
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, fieldTex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.FLOAT, pixels);
+  }
 
   const empty = gl.createVertexArray(), quads = gl.createVertexArray(), buffer = gl.createBuffer();
   const STRIDE = 64, MAX = 24000;
@@ -264,6 +274,7 @@ export function makeRenderer(canvas, art) {
     if (u[32]) {
       backdrop.use();
       gl.uniform4fv(backdrop.at('u'), u.subarray(36, 128));
+      if (fieldTex) picture(0, fieldTex, around);
       whole();
     }
     sprites(first[0], lists[0][1], u.subarray(0, 4), mode === 0 || look.smooth ? mip : nearest);
@@ -316,5 +327,5 @@ export function makeRenderer(canvas, art) {
     picture(0, final.tex, nearest);
     whole();
   }
-  return { gl, draw };
+  return { gl, draw, setField };
 }

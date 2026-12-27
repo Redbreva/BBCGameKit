@@ -95,6 +95,7 @@ public func simd_length(_ v: SIMD3<Float>) -> Float { (v.x * v.x + v.y * v.y + v
 public func simd_distance(_ a: SIMD2<Float>, _ b: SIMD2<Float>) -> Float { simd_length(a - b) }
 public func simd_distance(_ a: SIMD3<Float>, _ b: SIMD3<Float>) -> Float { simd_length(a - b) }
 public func simd_normalize(_ v: SIMD2<Float>) -> SIMD2<Float> { v / simd_length(v) }
+public func simd_dot(_ a: SIMD2<Float>, _ b: SIMD2<Float>) -> Float { (a * b).sum() }
 
 public enum NSEvent {
     public struct ModifierFlags: OptionSet, Sendable {

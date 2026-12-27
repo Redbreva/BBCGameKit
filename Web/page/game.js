@@ -25,6 +25,7 @@ const env = {
   js_rumble: (strong, weak, ms) => currentPad()?.vibrationActuator
     ?.playEffect?.('dual-rumble', { duration: ms, strongMagnitude: strong, weakMagnitude: weak })?.catch(() => {}),
   js_draw: (w, wn, h, hn, o, on, u) => renderer.draw(memory.buffer, [[w, wn], [h, hn], [o, on]], u),
+  js_field: (p, w, h) => renderer.setField(new Float32Array(memory.buffer, p, w * h * 4), w, h),
   js_fullscreen: () => {
     if (document.fullscreenElement) document.exitFullscreen();
     else document.documentElement.requestFullscreen?.().catch(() => {});

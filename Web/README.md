@@ -55,6 +55,8 @@ Points to watch:
 - `Int` is 32 bits on the web. The build stops if it finds a shift that needs 64.
 - WebGL does not define `smoothstep` with its edges reversed, which Metal allows. Use `mstep` for those.
 - A game whose `FrameData` has a `soft` flag gets its title backdrop blurred, by the amount set in BBCFrame's `TitleBackdrop`.
+- A backdrop drawn from the shape of the ground gets it from `setField`, which the game's `Join.swift` calls; its shader reads `field`.
+  Planetoid is the example.
 - If the game calls something of Apple's that is not in `AppleShims`, the build says so. `String(format:)` there knows only the
   forms its comment lists.
 

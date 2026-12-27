@@ -161,6 +161,8 @@ extension String {
         return String(s)
     }
 
+    public func replacingOccurrences(of old: String, with new: String) -> String { replacing(old, with: new) }
+
     public func padding(toLength n: Int, withPad pad: String, startingAt: Int) -> String {
         var s = String(prefix(n))
         let p = Array(pad)
@@ -181,6 +183,7 @@ public struct Notification {
         public init(_ raw: String) { self.raw = raw }
     }
     public let name: Name
+    public var object: Any?
 }
 
 public final class OperationQueue { public nonisolated(unsafe) static let main = OperationQueue() }
@@ -206,7 +209,6 @@ public final class NotificationCenter {
     }
 }
 
-/// The page runs the game on one thread, so there is nothing to lock.
 /// The page runs the game on one thread, so there is nothing to lock.
 public final class NSLock: @unchecked Sendable {
     public init() {}

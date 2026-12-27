@@ -4,7 +4,13 @@ public final class AVAudioFormat { public init?(standardFormatWithSampleRate: Do
 public struct AudioTimeStamp {}
 public struct ObjCBool {}
 public struct AudioBuffer { public var mData: UnsafeMutableRawPointer? }
-public struct AudioBufferList { var left: AudioBuffer, right: AudioBuffer }
+public struct AudioBufferList {
+    var left: AudioBuffer, right: AudioBuffer
+    public var mBuffers: AudioBuffer { left }
+}
+extension UnsafeMutableBufferPointer {
+    public init(_ b: AudioBuffer) { self.init(start: b.mData?.assumingMemoryBound(to: Element.self), count: b.mData == nil ? 0 : WebAudio.maxFrames) }
+}
 
 public struct UnsafeMutableAudioBufferListPointer {
     let p: UnsafeMutablePointer<AudioBufferList>
@@ -38,8 +44,9 @@ public final class AVAudioEngine {
     public init() {}
     public func attach(_: AVAudioNode) {}
     public func connect(_: AVAudioNode, to: AVAudioNode, format: AVAudioFormat?) {}
-    public func start() throws {}
-    public func stop() {}
+    public private(set) var isRunning = false
+    public func start() throws { isRunning = true }
+    public func stop() { isRunning = false }
 }
 
 public enum WebAudio {

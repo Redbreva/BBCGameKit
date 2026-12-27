@@ -64,6 +64,15 @@ protocol MaybeNumberKeys {}
 extension MaybeNumberKeys { var numberKeysInPlay: Int { 0 } }
 extension WebGame: MaybeNumberKeys {}
 
+/// Keys held down long enough to repeat, and letters pressed with Command or Ctrl. Games that use them have their own in Join.swift.
+protocol MaybeMoreKeys {}
+extension MaybeMoreKeys {
+    func keyRepeated(_ code: UInt16) {}
+    /// True if the game has a use for it, which stops the browser having it too.
+    func command(_ letter: Character) -> Bool { false }
+}
+extension WebGame: MaybeMoreKeys {}
+
 nonisolated(unsafe) var game: WebGame!
 nonisolated(unsafe) var inbox = UnsafeMutableRawPointer.allocate(byteCount: 1 << 18, alignment: 16)
 
@@ -82,12 +91,18 @@ public func gameFrame(_ dt: Double, _ w: Double, _ h: Double, _ pw: Int32, _ ph:
     game.draw(dt: dt, size: CGSize(width: w, height: h), pixels: (Int(pw), Int(ph)))
 }
 
-/// A key by its Mac key code, and the character it types (0 for none).
+/// A key by its Mac key code, and the character it types (0 for none). down: 0 up, 1 down, 2 still down and repeating.
 @_expose(wasm, "game_key") @_cdecl("game_key")
 public func gameKey(_ code: Int32, _ down: Int32, _ character: Int32) {
     if down == 0 { game.input.keyUp(UInt16(code)); return }
+    if down == 2 { game.keyRepeated(UInt16(code)); return }
     let text = character > 0 ? UnicodeScalar(UInt32(character)).map { String(Character($0)) } : nil
     game.input.keyDown(UInt16(code), characters: text)
+}
+
+@_expose(wasm, "game_command") @_cdecl("game_command")
+public func gameCommand(_ character: Int32) -> Int32 {
+    UnicodeScalar(UInt32(character)).map { game.command(Character($0)) } == true ? 1 : 0
 }
 
 /// How many of the number keys, counting from 1, are the game's own now and not function keys: all twelve while initials are typed.

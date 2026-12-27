@@ -67,6 +67,8 @@ public final class GCController: Equatable {
     public static func == (a: GCController, b: GCController) -> Bool { a === b }
     public let vendorName: String?
     public let extendedGamepad: GCExtendedGamepad?
+    public let physicalInputProfile: GCExtendedGamepad
+    public var productCategory: String { vendorName ?? "" }
     /// Browsers don't report a controller's battery or its light bar.
     public let battery: GCDeviceBattery? = nil
     public let light: GCDeviceLight? = nil
@@ -78,7 +80,7 @@ public final class GCController: Equatable {
     public static var current: GCController? { connected }
     public static func startWirelessControllerDiscovery(completionHandler: (() -> Void)?) {}
 
-    init(name: String, pad: GCExtendedGamepad) { vendorName = name; extendedGamepad = pad }
+    init(name: String, pad: GCExtendedGamepad) { vendorName = name; extendedGamepad = pad; physicalInputProfile = pad }
 
     /// kind: 0 none, 1 PlayStation, 2 Xbox, 3 other.
     public static func webConnect(kind: Int32) {

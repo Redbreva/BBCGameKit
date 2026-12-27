@@ -102,16 +102,24 @@ try {
   await sleep(400);
   check('Space starts a game', (await state()).phase !== 0);
   await sleep(2500);
-  const x0 = (await state()).x;
-  await key('ArrowRight', 'ArrowRight', true); await sleep(500); await key('ArrowRight', 'ArrowRight', false);
-  const x1 = (await state()).x;
+  let x0, x1;
+  for (let tries = 0; tries < 3; tries++) {        // the ship may be hit just then
+    if (tries) await sleep(4000);
+    x0 = (await state()).x;
+    await key('ArrowRight', 'ArrowRight', true); await sleep(500); await key('ArrowRight', 'ArrowRight', false);
+    x1 = (await state()).x;
+    if (x1 > x0 + own.stepRight) break;
+  }
   check('right arrow moves the ship', x1 > x0 + own.stepRight, x0 + ' to ' + x1);
-  if (own.beforeFiring) await js(own.beforeFiring);
-  await key(...FIRE, true);
-  for (let i = 0; i < 6; i++) { const k = i % 2 ? 'ArrowRight' : 'ArrowLeft'; await key(k, k, true); await sleep(900); await key(k, k, false); }
-  await key(...FIRE, false);
-  const s = await state();
-  check('firing scores points', s.score > 0, JSON.stringify(s));
+  if (own.play) await own.play({ js, key, tap, click, shoot, state, check, open, sleep });
+  else {
+    if (own.beforeFiring) await js(own.beforeFiring);
+    await key(...FIRE, true);
+    for (let i = 0; i < 6; i++) { const k = i % 2 ? 'ArrowRight' : 'ArrowLeft'; await key(k, k, true); await sleep(900); await key(k, k, false); }
+    await key(...FIRE, false);
+    const s = await state();
+    check('firing scores points', s.score > 0, JSON.stringify(s));
+  }
   await js('window.testHold = true');
   await shoot('play_hires');
   await js('window.testHold = false');
@@ -148,17 +156,19 @@ try {
   })()`);
   check('sound is running', heard?.state === 'running' && heard.peak > 0.01, JSON.stringify(heard));
 
-  // 4. A high score: played to the end, typed, saved and still there after reloading.
-  await js('window.testHold = true');
-  await js(own.goodScore);
-  for (let i = 0; i < 600 && (await state()).phase !== 2; i++) await js('for (let i = 0; i < 60; i++) webGame.step(1/60)');
-  check('a good score asks for initials', (await state()).phase === 2, JSON.stringify(await state()));
-  await js('window.testHold = true'); await shoot('initials'); await js('window.testHold = false');
-  for (const c of 'M4K') await tap(c === '4' ? 'Digit4' : 'Key' + c, c.toLowerCase());
-  await tap('Enter', 'Enter');
-  await sleep(200);
-  const saved = await js(`localStorage.getItem(document.body.dataset.game + './saves/' + ${own.saves ? JSON.stringify(own.saves) : 'document.title'} + '/highscores.json')`);
-  check('the initials are saved, digits and all', /"M4K"/.test(saved ?? ''), (saved ?? 'nothing').slice(0, 120));
+  // 4. A high score, in games that have them: played to the end, typed, saved and still there after reloading.
+  if (own.goodScore) {
+    await js('window.testHold = true');
+    await js(own.goodScore);
+    for (let i = 0; i < 600 && (await state()).phase !== 2; i++) await js('for (let i = 0; i < 60; i++) webGame.step(1/60)');
+    check('a good score asks for initials', (await state()).phase === 2, JSON.stringify(await state()));
+    await js('window.testHold = true'); await shoot('initials'); await js('window.testHold = false');
+    for (const c of 'M4K') await tap(c === '4' ? 'Digit4' : 'Key' + c, c.toLowerCase());
+    await tap('Enter', 'Enter');
+    await sleep(200);
+    const saved = await js(`localStorage.getItem(document.body.dataset.game + './saves/' + ${own.saves ? JSON.stringify(own.saves) : 'document.title'} + '/highscores.json')`);
+    check('the initials are saved, digits and all', /"M4K"/.test(saved ?? ''), (saved ?? 'nothing').slice(0, 120));
+  }
   await open();
   await js('window.testHold = true'); await shoot('after_reload', f(5)); await js('window.testHold = false');
 
@@ -209,6 +219,7 @@ try {
   const p0 = (await state()).x;
   await js('pad.axes[0] = 1; pad.buttons[7].value = ' + (own.stickAlone ? 0 : 1)); await sleep(700); await js('pad.axes[0] = 0; pad.buttons[7].value = 0');
   check('its stick moves the ship', (await state()).x > p0 + own.stickRight);
+  if (own.rumble) await js(own.rumble);
   // Not drawn, as that many frames at once would fill the graphics queue and hold up the presses that follow.
   await js(`window.testHold = true; window.realDraw = webGame.renderer.draw; webGame.renderer.draw = () => {}; pad.buttons[7].value = 1;
     for (let i = 0; i < 7200 && !window.rumbles; i++) webGame.step(1/60);
@@ -244,7 +255,7 @@ try {
   const before = Date.now(), memory = [];
   for (let m = 0; m < 40; m++) memory.push(await js('minute()'));
   await js('webGame.renderer.draw = realDraw; window.testHold = false');
-  check('forty minutes of play without a crash', await js('soak.games > 1'), JSON.stringify({ ...(await js('({ ...soak, phases: Object.keys(soak.phases).join() })')),
+  check('forty minutes of play without a crash', await js('soak.i === 144000'), JSON.stringify({ ...(await js('({ ...soak, phases: Object.keys(soak.phases).join() })')),
     memoryMB: [memory[0], memory[20], memory[39]], seconds: Math.round((Date.now() - before) / 1000) }));
   check('no errors in the page', problems.length === 0, problems.slice(0, 5).join(' | '));
 } catch (e) {

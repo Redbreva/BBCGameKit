@@ -67,7 +67,7 @@ const wasi = {
 // The browser's key names to Mac key codes, which the game uses.
 const KEYS = {
   ArrowLeft: 123, ArrowRight: 124, ArrowDown: 125, ArrowUp: 126, Space: 49, Enter: 36, NumpadEnter: 76, Escape: 53,
-  Backspace: 51, Tab: 48, Slash: 44,
+  Backspace: 51, Tab: 48, Slash: 44, BracketLeft: 33, BracketRight: 30,
   KeyA: 0, KeyS: 1, KeyD: 2, KeyF: 3, KeyH: 4, KeyG: 5, KeyZ: 6, KeyX: 7, KeyC: 8, KeyV: 9, KeyB: 11, KeyQ: 12, KeyW: 13,
   KeyE: 14, KeyR: 15, KeyY: 16, KeyT: 17, KeyO: 31, KeyU: 32, KeyI: 34, KeyP: 35, KeyL: 37, KeyJ: 38, KeyK: 40, KeyN: 45, KeyM: 46,
   F1: 122, F2: 120, F3: 99, F4: 118, F5: 96, F6: 97, F7: 98, F8: 100, F9: 101, F10: 109, F11: 103, F12: 111,
@@ -78,6 +78,7 @@ const NUMBER_CODES = [18, 19, 20, 21, 23, 22, 26, 28, 25, 29, 27, 24];   // what
 const held = new Map();
 
 function keyDown(e) {
+  if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.length === 1 && game.game_command(e.key.toLowerCase().codePointAt(0))) { e.preventDefault(); return; }
   if (e.metaKey || e.altKey) return;
   wakeSound();
   game.game_modifiers(e.shiftKey, e.ctrlKey);
@@ -86,7 +87,7 @@ function keyDown(e) {
   if (n >= 0) code = n < game.game_typing() ? NUMBER_CODES[n] : KEYS['F' + (n + 1)];
   if (code === undefined || (e.ctrlKey && e.key.length === 1)) return;
   e.preventDefault();
-  if (e.repeat) return;
+  if (e.repeat) { if (held.has(e.code)) game.game_key(held.get(e.code), 2, 0); return; }
   held.set(e.code, code);
   game.game_key(code, 1, [...e.key].length === 1 ? e.key.codePointAt(0) : 0);
 }
@@ -137,6 +138,7 @@ function wakeSound() {
   sound.audioWorklet.addModule('speaker.js?v=BUILD').then(() => {
     speaker = new AudioWorkletNode(sound, 'speaker', { numberOfInputs: 0, outputChannelCount: [2] });
     speaker.port.onmessage = e => { stats.soundMissed = e.data; };
+    if (look.room === 0) { speaker.connect(sound.destination); return; }      // the game makes its own echo
     // Most of the Mac games add 16% of a "medium hall"; this is a similar hall, made from fading noise. A look.js can ask for
     // a smaller room, by how many seconds it takes to fade.
     const long = look.room ?? 1.6, hall = sound.createBuffer(2, RATE * long, RATE);
@@ -176,16 +178,20 @@ async function unpack(url, type = 'application/octet-stream') {
   return new Response(packed.body.pipeThrough(new DecompressionStream('gzip')), { headers: { 'content-type': type } });
 }
 
-async function artwork(where) {
-  const [w, h] = where.slice(2, where.indexOf('\n')).split(' ').map(Number);
-  const raw = new Uint8Array(await (await unpack('atlas.bin?v=BUILD')).arrayBuffer());
-  const pixels = new Uint8Array(w * h * 4);
-  for (let c = 0; c < 4; c++)
+async function layer(url, w, h, channels) {
+  const raw = new Uint8Array(await (await unpack(url)).arrayBuffer());
+  const pixels = new Uint8Array(w * h * channels);
+  for (let c = 0; c < channels; c++)
     for (let y = 0; y < h; y++) {
-      let i = c * w * h + y * w, o = (y * w) * 4 + c, v = 0;
-      for (let x = 0; x < w; x++, i++, o += 4) pixels[o] = v = (v + raw[i]) & 255;
+      let i = c * w * h + y * w, o = (y * w) * channels + c, v = 0;
+      for (let x = 0; x < w; x++, i++, o += channels) pixels[o] = v = (v + raw[i]) & 255;
     }
-  return { width: w, height: h, pixels };
+  return pixels;
+}
+async function artwork(where) {
+  const [width, height, more] = where.slice(2, where.indexOf('\n')).split(' ').map((v, i) => i < 2 ? Number(v) : v);
+  const [pixels, normals] = await Promise.all([layer('atlas.bin?v=BUILD', width, height, 4), more && layer('normals.bin?v=BUILD', width, height, 3)]);
+  return { width, height, pixels, normals };
 }
 
 function stopped(e) {

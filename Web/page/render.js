@@ -82,6 +82,22 @@ in vec4 col;
 uniform sampler2D art;
 out vec4 colour;
 void main() { colour = texture(art, uv) * col; }`;
+// In a game whose artwork is lit, look.js has the lighting (lit), which draws the world. It is given the backdrop's numbers, and for
+// each sprite its place in the world and more: which way round it is, its own glow, its shine and whether it is lit.
+const LIT_V = SPRITE_V.replace('out vec4 col;', 'out vec4 col;\nout vec2 at;\nflat out vec4 more;')
+  .replace('col = tint;', 'col = tint;\n  at = p;\n  more = vec4(posSize.z < 0.0 ? -1.0 : 1.0, extra.yzw);');
+const LIT_F = `#version 300 es
+precision highp float;
+precision highp int;
+in vec2 uv;
+in vec4 col;
+in vec2 at;
+flat in vec4 more;
+uniform vec4 u[${NUMBERS}];
+uniform sampler2D art;
+uniform sampler2D normals;
+out vec4 colour;
+` + look.lit;
 const PREFILTER = HEAD + (look.prefilter ?? `
 uniform sampler2D src;
 uniform vec4 p;
@@ -95,7 +111,7 @@ void main() {
   soft = soft * soft / (4.0 * knee + 1e-4);
   colour = vec4(min(c * max(soft, br - p.x) / max(br, 1e-4), vec3(60.0)), 1.0);
 }`);
-const DOWN = HEAD + `
+const DOWN = HEAD + (look.down ?? `
 uniform sampler2D src;
 uniform vec4 p;
 void main() {
@@ -103,8 +119,8 @@ void main() {
   vec3 c = drawn(src, uv + t * vec2(-1, -1)).rgb + drawn(src, uv + t * vec2(1, -1)).rgb
          + drawn(src, uv + t * vec2(-1, 1)).rgb + drawn(src, uv + t * vec2(1, 1)).rgb;
   colour = vec4(c * 0.125 + drawn(src, uv).rgb * 0.5, 1.0);
-}`;
-const UP = HEAD + `
+}`);
+const UP = HEAD + (look.up ?? `
 uniform sampler2D src;
 uniform vec4 p;
 void main() {
@@ -115,7 +131,7 @@ void main() {
   c += drawn(src, uv + t * vec2(-1, -1)).rgb + drawn(src, uv + t * vec2(1, -1)).rgb
      + drawn(src, uv + t * vec2(-1, 1)).rgb + drawn(src, uv + t * vec2(1, 1)).rgb;
   colour = vec4(c / 16.0 * p.y, 1.0);
-}`;
+}`);
 // A screen of pixels the game has drawn itself, 4:3 whatever the shape of the picture.
 const SCREEN = HEAD + `
 uniform sampler2D pixels;
@@ -180,7 +196,8 @@ export function makeRenderer(canvas, art) {
     return { use: () => gl.useProgram(p), at: n => at[n] ??= gl.getUniformLocation(p, n) };
   }
   const backdrop = program(FULL, BACKDROP), sprite = program(SPRITE_V, SPRITE_F), prefilter = program(FULL, PREFILTER),
-    down = program(FULL, DOWN), up = program(FULL, UP), blur = program(FULL, BLUR), screen = program(FULL, SCREEN), composite = program(FULL, COMPOSITE), present = program(FULL, PRESENT);
+    down = program(FULL, DOWN), up = program(FULL, UP), blur = program(FULL, BLUR), screen = program(FULL, SCREEN), composite = program(FULL, COMPOSITE), present = program(FULL, PRESENT),
+    lit = look.lit ? program(LIT_V, LIT_F) : sprite;
 
   function sampler(min, mag, sharp) {
     const s = gl.createSampler();
@@ -192,13 +209,22 @@ export function makeRenderer(canvas, art) {
     return s;
   }
   const linear = sampler(gl.LINEAR, gl.LINEAR), nearest = sampler(gl.NEAREST, gl.NEAREST),
-    mip = sampler(gl.LINEAR_MIPMAP_LINEAR, gl.LINEAR, true), around = sampler(gl.LINEAR, gl.LINEAR);
+    mip = sampler(gl.LINEAR_MIPMAP_LINEAR, gl.LINEAR, !look.softened), around = sampler(gl.LINEAR, gl.LINEAR);
   gl.samplerParameteri(around, gl.TEXTURE_WRAP_S, gl.REPEAT);
 
   const artTex = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, artTex);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.SRGB8_ALPHA8, art.width, art.height, 0, gl.RGBA, gl.UNSIGNED_BYTE, art.pixels);
   gl.generateMipmap(gl.TEXTURE_2D);
+  let normalTex = null;
+  if (art.normals) {
+    normalTex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, normalTex);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, art.width, art.height, 0, gl.RGB, gl.UNSIGNED_BYTE, art.normals);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    gl.generateMipmap(gl.TEXTURE_2D);
+  }
 
   let fieldTex = null;
   function setField(pixels, w, h) {
@@ -257,10 +283,16 @@ export function makeRenderer(canvas, art) {
     gl.bindSampler(unit, s);
   }
   function whole() { gl.bindVertexArray(empty); gl.drawArrays(gl.TRIANGLES, 0, 3); }
-  function sprites(first, count, xform, s) {
+  function sprites(first, count, xform, s, numbers) {
     if (!count) return;
-    sprite.use();
-    gl.uniform4fv(sprite.at('xform'), xform);
+    const p = numbers ? lit : sprite;
+    p.use();
+    gl.uniform4fv(p.at('xform'), xform);
+    if (p !== sprite) {
+      gl.uniform4fv(p.at('u'), numbers);
+      gl.uniform1i(p.at('normals'), 1);
+      picture(1, normalTex, s);
+    }
     picture(0, artTex, s);
     gl.bindVertexArray(quads);
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
@@ -310,7 +342,7 @@ export function makeRenderer(canvas, art) {
         gl.enable(gl.SCISSOR_TEST);
         gl.scissor(x, ph - y - h, w, h);
       }
-      sprites(first[0], lists[0][1], u.subarray(0, 4), mode === 0 || look.smooth ? mip : nearest);
+      sprites(first[0], lists[0][1], u.subarray(0, 4), mode === 0 || look.smooth ? mip : nearest, look.lit && u.subarray(36));
       gl.disable(gl.SCISSOR_TEST);
     }
     if (u[33] > 0) {
@@ -323,7 +355,7 @@ export function makeRenderer(canvas, art) {
         whole();
       }
     }
-    sprites(first[1], lists[1][1], u.subarray(4, 8), mip);
+    sprites(first[1], lists[1][1], u.subarray(4, 8), mode !== 0 && look.sharp ? nearest : mip);
 
     function pass(to, from, p, a, b) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, to.fbo);

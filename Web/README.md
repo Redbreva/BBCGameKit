@@ -45,7 +45,7 @@ This works for the games made on the Galaxian pattern: `GameScene`, `Effects`, `
 | File | What |
 |---|---|
 | `game.sh` | The game's name, the files that draw its artwork, and its port for `serve`. `USES` lists any of those files the game itself reads. A space in the name is left out of the module names (`RocketRaidApp`) and is a hyphen in the build folder (`Rocket-Raid-Web`) |
-| `look.js` | The shaders that are the game's own: the backdrop, the final picture and the strength of the glow. `smooth = true` if its BBC picture uses the smooth sampler |
+| `look.js` | The shaders that are the game's own: the backdrop, the final picture and the strength of the glow. `smooth = true` if its BBC picture uses the smooth sampler; `room` is how many seconds its reverb takes to fade, if it is not a medium hall |
 | `Join.swift` | `isTyping`, `testState` and `testSet`, as `Sources/Game/WebMain.swift` describes, and `numberKeysInPlay` if the game uses number keys itself |
 | `test.mjs` | What the test needs to know about the game |
 | `web.sh` | The same few lines in every game, which call the `web.sh` here |
@@ -57,14 +57,21 @@ Points to watch:
 - A game whose `FrameData` has a `soft` flag gets its title backdrop blurred, by the amount set in BBCFrame's `TitleBackdrop`.
 - A backdrop drawn from the shape of the ground gets it from `setField`, which the game's `Join.swift` calls; its shader reads `field`.
   Planetoid is the example.
+- A game whose backdrop is given different numbers from the others (`TerrainUniforms`) says how many in `look.js`, as `numbers`, and
+  names them there. One whose glow starts differently has a `prefilter` there too. Frak! is the example of both.
+- A game that draws its world only inside part of the picture says where with `playField` on `FrameData`, in `Join.swift`, and
+  `twist` there is four more numbers for the final picture's shader. Frak! again.
+- A game that draws its BBC picture itself, a pixel at a time, hands it over as `screen` on `FrameData`. Thrust is the example.
 - A game that doesn't use `Shift` or `Ctrl` needs an empty `flagsChanged` on `InputManager`, in `Join.swift`. Monsters is the example.
+  One that never uses the mouse may need an empty `mouseMoved` or `mouseButton`. Thrust is the example.
 - If the game calls something of Apple's that is not in `AppleShims`, the build says so. `String(format:)` there knows only the
   forms its comment lists.
 
 ## Differences from the Mac
 
 - The number keys `1` to `9`, `0`, `-` and `=` do the same as `F1` to `F12`, as browsers and Windows use some of those. A game that has
-  its own use for some keeps them in play: `1`, `2` and `3` fire Missile Command's batteries, and `1` and `2` dig and fill in Monsters.
+  its own use for some keeps them in play: `1`, `2` and `3` fire Missile Command's batteries, `1` and `2` dig
+  and fill in Monsters, and `1` to `6` and `0` choose the planet and its gravity in Thrust.
 - While `Ctrl` is held, letter keys belong to the browser (on Windows, `Ctrl+W` closes the tab). In games that fire with `Ctrl`, use
   another fire key when steering with `W A S D`.
 - The reverb is a close imitation of the Mac's.

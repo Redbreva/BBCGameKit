@@ -207,6 +207,13 @@ public final class NotificationCenter {
 }
 
 /// The page runs the game on one thread, so there is nothing to lock.
+/// The page runs the game on one thread, so there is nothing to lock.
+public final class NSLock: @unchecked Sendable {
+    public init() {}
+    public func lock() {}
+    public func unlock() {}
+}
+
 public final class OSAllocatedUnfairLock {
     public init() {}
     public func withLock<R>(_ body: () throws -> R) rethrows -> R { try body() }

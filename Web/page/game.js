@@ -1,5 +1,6 @@
 // Loads the game and joins it to the page: keys, mouse, controllers, sound, saved settings.
 import { makeRenderer } from './render.js?v=BUILD';
+import * as look from './look.js?v=BUILD';
 
 const canvas = document.getElementById('screen'), note = document.getElementById('note');
 const NAME = document.body.dataset.game, SAVE = NAME + '.';
@@ -26,6 +27,7 @@ const env = {
     ?.playEffect?.('dual-rumble', { duration: ms, strongMagnitude: strong, weakMagnitude: weak })?.catch(() => {}),
   js_draw: (w, wn, h, hn, o, on, u) => renderer.draw(memory.buffer, [[w, wn], [h, hn], [o, on]], u),
   js_field: (p, w, h) => renderer.setField(new Float32Array(memory.buffer, p, w * h * 4), w, h),
+  js_screen: (p, w, h) => renderer.setScreen(bytes(p, w * h * 4), w, h),
   js_fullscreen: () => {
     if (document.fullscreenElement) document.exitFullscreen();
     else document.documentElement.requestFullscreen?.().catch(() => {});
@@ -135,13 +137,14 @@ function wakeSound() {
   sound.audioWorklet.addModule('speaker.js?v=BUILD').then(() => {
     speaker = new AudioWorkletNode(sound, 'speaker', { numberOfInputs: 0, outputChannelCount: [2] });
     speaker.port.onmessage = e => { stats.soundMissed = e.data; };
-    // The Mac game adds 16% of a "medium hall"; this is a similar hall, made from fading noise.
-    const hall = sound.createBuffer(2, RATE * 1.6, RATE);
+    // Most of the Mac games add 16% of a "medium hall"; this is a similar hall, made from fading noise. A look.js can ask for
+    // a smaller room, by how many seconds it takes to fade.
+    const long = look.room ?? 1.6, hall = sound.createBuffer(2, RATE * long, RATE);
     for (let c = 0; c < 2; c++) {
       const d = hall.getChannelData(c);
       let soft = 0;
       for (let i = 0; i < d.length; i++) {
-        const t = i / RATE;
+        const t = i / RATE * 1.6 / long;
         soft += ((Math.random() * 2 - 1) - soft) * (0.55 - 0.3 * t / 1.6);
         d[i] = t < 0.012 ? 0 : soft * Math.exp(-4.3 * t);
       }

@@ -7,6 +7,7 @@ public class GCControllerButtonInput {
 }
 
 public final class GCDualSenseAdaptiveTrigger: GCControllerButtonInput {
+    public func setModeFeedbackWithStartPosition(_: Float, resistiveStrength: Float) {}
     // Browsers have no way to set the trigger's resistance.
     public func setModeWeaponWithStartPosition(_: Float, endPosition: Float, resistiveStrength: Float) {}
     public func setModeVibrationWithStartPosition(_: Float, amplitude: Float, frequency: Float) {}
@@ -145,7 +146,7 @@ public final class CHHapticEngine {
     public var isAutoShutdownEnabled = false
     public var resetHandler: () -> Void = {}
     public func start() throws {}
-    public func stop() {}
+    public func stop(completionHandler: ((Error?) -> Void)? = nil) {}
     public func makePlayer(with p: CHHapticPattern) throws -> CHHapticPatternPlayer { CHHapticPatternPlayer(p) }
     public func makeAdvancedPlayer(with p: CHHapticPattern) throws -> CHHapticAdvancedPatternPlayer { CHHapticAdvancedPatternPlayer(p) }
 }

@@ -46,6 +46,7 @@ const send = (method, params = {}) => new Promise((a, b) => {
   waiting.set(n, [v => { clearTimeout(late); a(v); }, e => { clearTimeout(late); b(e); }]);
   ws.send(JSON.stringify({ id: n, method, params, sessionId: session }));
 });
+const FIRE = own.fire ?? ['Space', ' '];      // the key that fires, if it isn't Space
 const sleep = ms => new Promise(d => setTimeout(d, ms));
 const results = [];
 const say = line => { results.push(line); console.log(line); };
@@ -106,9 +107,9 @@ try {
   const x1 = (await state()).x;
   check('right arrow moves the ship', x1 > x0 + own.stepRight, x0 + ' to ' + x1);
   if (own.beforeFiring) await js(own.beforeFiring);
-  await key('Space', ' ', true);
+  await key(...FIRE, true);
   for (let i = 0; i < 6; i++) { const k = i % 2 ? 'ArrowRight' : 'ArrowLeft'; await key(k, k, true); await sleep(900); await key(k, k, false); }
-  await key('Space', ' ', false);
+  await key(...FIRE, false);
   const s = await state();
   check('firing scores points', s.score > 0, JSON.stringify(s));
   await js('window.testHold = true');
@@ -120,6 +121,7 @@ try {
     await tap(code, k);
     check(name, (await js(`webGame.game.test_state(${which})`)) < n);
   }
+  if (own.steady) await js(own.steady);
   if (own.numberKeys) await tap('KeyP', 'p'); else await tap('Digit2', '2');
   check(own.numberKeys ? 'P pauses' : '2 pauses, as F2', (await state()).paused === 1);
   await js('window.testHold = true'); await shoot('paused'); await js('window.testHold = false');
@@ -140,6 +142,7 @@ try {
     webGame.game.game_key(49, 1, 32);
     for (let i = 0; i < 400; i++) { if (i % 40 === 0) { webGame.game.game_key(49, 0, 0); webGame.game.game_key(49, 1, 32); } webGame.step(1 / 100); const p = webGame.game.audio_render(480); const a = new Float32Array(webGame.game.memory.buffer, p, 960); for (const v of a) peak = Math.max(peak, Math.abs(v)); }
     webGame.game.game_key(49, 0, 0);
+    await new Promise(d => setTimeout(d, 500));          // that burst holds up the page's own sound
     const m0 = webGame.stats.soundMissed; await new Promise(d => setTimeout(d, 3000));
     return { state: c.state, rate: c.sampleRate, peak, missed: webGame.stats.soundMissed - m0, delay: Math.round(1000 * (c.baseLatency + (c.outputLatency || 0) + 0.05)) };
   })()`);
@@ -164,7 +167,7 @@ try {
   await tap('F1', 'F1');
   await sleep(1500);
   await js('Object.assign(webGame.stats, { frames: 0, work: 0, worst: 0 })');
-  await key('Space', ' ', true); await sleep(6000); await key('Space', ' ', false);
+  await key(...FIRE, true); await sleep(6000); await key(...FIRE, false);
   const st = await js('({ ...webGame.stats })');
   say('     Hi-Res play: ' + (st.frames / 6).toFixed(0) + ' frames a second, ' + (st.work / st.frames).toFixed(2) + ' ms of work each, worst ' + st.worst.toFixed(1) + ' ms');
   say('     graphics: ' + await js("(() => { const g = webGame.renderer.gl, e = g.getExtension('WEBGL_debug_renderer_info'); return g.getParameter(e.UNMASKED_RENDERER_WEBGL) + ', GL error ' + g.getError(); })()"));
@@ -202,14 +205,16 @@ try {
   await press(0);
   check('the controller starts a game', (await state()).phase !== 0);
   await sleep(2600);
+  if (own.steady) await js(own.steady);
   const p0 = (await state()).x;
-  await js('pad.axes[0] = 1; pad.buttons[7].value = 1'); await sleep(700); await js('pad.axes[0] = 0; pad.buttons[7].value = 0');
+  await js('pad.axes[0] = 1; pad.buttons[7].value = ' + (own.stickAlone ? 0 : 1)); await sleep(700); await js('pad.axes[0] = 0; pad.buttons[7].value = 0');
   check('its stick moves the ship', (await state()).x > p0 + own.stickRight);
   // Not drawn, as that many frames at once would fill the graphics queue and hold up the presses that follow.
   await js(`window.testHold = true; window.realDraw = webGame.renderer.draw; webGame.renderer.draw = () => {}; pad.buttons[7].value = 1;
     for (let i = 0; i < 7200 && !window.rumbles; i++) webGame.step(1/60);
     pad.buttons[7].value = 0; webGame.renderer.draw = realDraw; window.testHold = false`);
   check('it rumbles', await js('window.rumbles > 0'));
+  if (own.steady) await js(own.steady);
   await press(9);
   check('Options pauses', (await state()).paused === 1);
   await press(9);

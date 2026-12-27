@@ -39,6 +39,7 @@ public final class AVAudioEngine {
     public func attach(_: AVAudioNode) {}
     public func connect(_: AVAudioNode, to: AVAudioNode, format: AVAudioFormat?) {}
     public func start() throws {}
+    public func stop() {}
 }
 
 public enum WebAudio {

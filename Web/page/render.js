@@ -27,9 +27,11 @@ float mstep(float from, float to, float x) {
   return e * e * (3.0 - 2.0 * e);
 }
 `;
-// Every game's backdrop is given the same numbers (TerrainUniforms in the Mac game).
+// Nearly every game's backdrop is given the same numbers (TerrainUniforms in the Mac game). A look.js whose game has others says
+// how many, and gives them its own names.
+const NUMBERS = look.numbers ?? 23;
 const BACKDROP = HEAD + `
-uniform vec4 u[23];
+uniform vec4 u[${NUMBERS}];
 uniform sampler2D field;              // the shape of the ground, in the games that have one
 #define cam u[0]
 #define params u[1]
@@ -80,7 +82,7 @@ in vec4 col;
 uniform sampler2D art;
 out vec4 colour;
 void main() { colour = texture(art, uv) * col; }`;
-const PREFILTER = HEAD + `
+const PREFILTER = HEAD + (look.prefilter ?? `
 uniform sampler2D src;
 uniform vec4 p;
 void main() {
@@ -92,7 +94,7 @@ void main() {
   float soft = clamp(br - p.x + knee, 0.0, 2.0 * knee);
   soft = soft * soft / (4.0 * knee + 1e-4);
   colour = vec4(min(c * max(soft, br - p.x) / max(br, 1e-4), vec3(60.0)), 1.0);
-}`;
+}`);
 const DOWN = HEAD + `
 uniform sampler2D src;
 uniform vec4 p;
@@ -113,6 +115,15 @@ void main() {
   c += drawn(src, uv + t * vec2(-1, -1)).rgb + drawn(src, uv + t * vec2(1, -1)).rgb
      + drawn(src, uv + t * vec2(-1, 1)).rgb + drawn(src, uv + t * vec2(1, 1)).rgb;
   colour = vec4(c / 16.0 * p.y, 1.0);
+}`;
+// A screen of pixels the game has drawn itself, 4:3 whatever the shape of the picture.
+const SCREEN = HEAD + `
+uniform sampler2D pixels;
+uniform vec4 p;                       // the picture's shape, and the screen's
+void main() {
+  vec2 size = p.x > p.y ? vec2(p.y / p.x, 1.0) : vec2(1.0, p.x / p.y), at = (uv - 0.5) / size + 0.5;
+  bool on = all(greaterThanEqual(at, vec2(0.0))) && all(lessThanEqual(at, vec2(1.0)));
+  colour = vec4(on ? texture(pixels, at).rgb : vec3(0.0), 1.0);
 }`;
 // A Gaussian blur along one direction, for the picture behind a title page.
 const BLUR = HEAD + `
@@ -135,6 +146,8 @@ uniform sampler2D scene;
 uniform sampler2D bloom;
 uniform vec4 a;                       // mode, bloom strength, time, fade
 uniform vec4 flash;
+uniform vec4 playField;               // these two only in the games that have them
+uniform vec4 twist;
 vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
 ` + look.composite;
 // The Mac's screen texture turns light values into sRGB by itself; here it is done in a last step.
@@ -167,7 +180,7 @@ export function makeRenderer(canvas, art) {
     return { use: () => gl.useProgram(p), at: n => at[n] ??= gl.getUniformLocation(p, n) };
   }
   const backdrop = program(FULL, BACKDROP), sprite = program(SPRITE_V, SPRITE_F), prefilter = program(FULL, PREFILTER),
-    down = program(FULL, DOWN), up = program(FULL, UP), blur = program(FULL, BLUR), composite = program(FULL, COMPOSITE), present = program(FULL, PRESENT);
+    down = program(FULL, DOWN), up = program(FULL, UP), blur = program(FULL, BLUR), screen = program(FULL, SCREEN), composite = program(FULL, COMPOSITE), present = program(FULL, PRESENT);
 
   function sampler(min, mag, sharp) {
     const s = gl.createSampler();
@@ -193,6 +206,14 @@ export function makeRenderer(canvas, art) {
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, fieldTex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.FLOAT, pixels);
+  }
+
+  let screenTex = null;
+  function setScreen(pixels, w, h) {
+    screenTex ??= gl.createTexture();
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, screenTex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.SRGB8_ALPHA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
   }
 
   const empty = gl.createVertexArray(), quads = gl.createVertexArray(), buffer = gl.createBuffer();
@@ -252,7 +273,7 @@ export function makeRenderer(canvas, art) {
 
   /// memory: the game's memory; each list is [address, count]; at: where the uniforms are.
   function draw(memory, lists, at) {
-    const u = new Float32Array(memory, at, 36 + 92);
+    const u = new Float32Array(memory, at, 36 + NUMBERS * 4);
     const W = canvas.width, H = canvas.height;
     let [px, py, pw, ph] = u.subarray(12, 16);
     if (!(pw > 0)) { px = py = 0; pw = W; ph = H; }
@@ -271,13 +292,27 @@ export function makeRenderer(canvas, art) {
     gl.viewport(0, 0, pw, ph);
     gl.clearColor(0, 0, 0, 1);
     gl.clear(gl.COLOR_BUFFER_BIT);
-    if (u[32]) {
-      backdrop.use();
-      gl.uniform4fv(backdrop.at('u'), u.subarray(36, 128));
-      if (fieldTex) picture(0, fieldTex, around);
+    if (u[34]) {
+      screen.use();
+      picture(0, screenTex, nearest);
+      gl.uniform4f(screen.at('p'), pw / ph, 4 / 3, 0, 0);
       whole();
+    } else {
+      if (u[32]) {
+        backdrop.use();
+        gl.uniform4fv(backdrop.at('u'), u.subarray(36));
+        if (fieldTex) picture(0, fieldTex, around);
+        whole();
+      }
+      if (u[26] > 0) {                // only inside the play field
+        const [l, t, r, b] = u.subarray(24, 28), x = Math.floor(l * pw), y = Math.floor(t * ph);
+        const w = Math.min(pw - x, Math.ceil((r - l) * pw)), h = Math.min(ph - y, Math.ceil((b - t) * ph));
+        gl.enable(gl.SCISSOR_TEST);
+        gl.scissor(x, ph - y - h, w, h);
+      }
+      sprites(first[0], lists[0][1], u.subarray(0, 4), mode === 0 || look.smooth ? mip : nearest);
+      gl.disable(gl.SCISSOR_TEST);
     }
-    sprites(first[0], lists[0][1], u.subarray(0, 4), mode === 0 || look.smooth ? mip : nearest);
     if (u[33] > 0) {
       if (spare?.w !== pw || spare.h !== ph) { if (spare) drop(spare); spare = target(pw, ph, gl.RGBA16F); }
       for (const [to, from, x, y] of [[spare, scene, 1, 0], [scene, spare, 0, 1]]) {
@@ -318,6 +353,8 @@ export function makeRenderer(canvas, art) {
     gl.uniform1i(composite.at('bloom'), 1);
     gl.uniform4fv(composite.at('a'), u.subarray(16, 20));
     gl.uniform4fv(composite.at('flash'), u.subarray(20, 24));
+    gl.uniform4fv(composite.at('playField'), u.subarray(24, 28));
+    gl.uniform4fv(composite.at('twist'), u.subarray(28, 32));
     whole();
     gl.viewport(0, 0, W, H);
     sprites(first[2], lists[2][1], u.subarray(8, 12), mip);
@@ -327,5 +364,5 @@ export function makeRenderer(canvas, art) {
     picture(0, final.tex, nearest);
     whole();
   }
-  return { gl, draw, setField };
+  return { gl, draw, setField, setScreen };
 }

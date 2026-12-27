@@ -7,6 +7,9 @@ func js_draw(_ world: Int32, _ worldCount: Int32, _ hud: Int32, _ hudCount: Int3
 @_extern(wasm, module: "env", name: "js_field")
 func js_field(_ pixels: Int32, _ width: Int32, _ height: Int32)
 
+@_extern(wasm, module: "env", name: "js_screen")
+func js_screen(_ pixels: Int32, _ width: Int32, _ height: Int32)
+
 /// The artwork's layout, read from atlas.txt. The pixels go straight from the page to WebGL.
 final class Atlas {
     private(set) var width = 1
@@ -44,13 +47,29 @@ protocol MaybeSoft {}
 extension MaybeSoft { var soft: Bool { false } }
 extension FrameData: MaybeSoft {}
 
+/// More that some games' pictures have. Those games have these of their own in FrameData, from their Join.swift.
+protocol MaybeMore {}
+extension MaybeMore {
+    /// The play field in the picture (left, top, right, bottom, from 0 to 1), when the world must be drawn only inside it.
+    var playField: SIMD4<Float> { .zero }
+    /// Four more numbers for the final picture's shader.
+    var twist: SIMD4<Float> { .zero }
+    /// A whole screen of pixels the game has drawn itself, shown instead of the backdrop and the world.
+    var screen: (pixels: [UInt8], width: Int, height: Int)? { nil }
+}
+extension FrameData: MaybeMore {}
+
 /// Hands each frame to the page, which draws it with WebGL (page/render.js).
 final class Renderer {
     let atlas: Atlas
     private let maxInstances = 24_000
-    private var uniforms = [Float](repeating: 0, count: 36 + 23 * 4)
+    private let terrainFloats = MemoryLayout<TerrainUniforms>.stride / 4
+    private var uniforms: [Float]
 
-    init(atlas: Atlas) { self.atlas = atlas }
+    init(atlas: Atlas) {
+        self.atlas = atlas
+        uniforms = [Float](repeating: 0, count: 36 + terrainFloats)
+    }
 
     func setEmptyField() {}
 
@@ -67,12 +86,19 @@ final class Renderer {
         put(frame.picturePx, 12)
         put(frame.composite.a, 16)
         put(frame.composite.flash, 20)
+        put(frame.playField, 24)
+        put(frame.twist, 28)
         uniforms[32] = frame.terrain == nil ? 0 : 1
         uniforms[33] = frame.soft ? TitleBackdrop.blur : 0
+        let screen = frame.screen
+        uniforms[34] = screen == nil ? 0 : 1
+        if let s = screen {
+            s.pixels.withUnsafeBytes { js_screen(wasmAddress($0.baseAddress), Int32(s.width), Int32(s.height)) }
+        }
         if let t = frame.terrain {
             withUnsafeBytes(of: t) { raw in
                 let f = raw.bindMemory(to: Float.self)
-                for i in 0..<23 * 4 { uniforms[36 + i] = f[i] }
+                for i in 0..<terrainFloats { uniforms[36 + i] = f[i] }
             }
         }
         let nw = min(frame.world.count, maxInstances)

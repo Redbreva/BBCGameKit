@@ -168,26 +168,28 @@ try {
   say('     Hi-Res play: ' + (st.frames / 6).toFixed(0) + ' frames a second, ' + (st.work / st.frames).toFixed(2) + ' ms of work each, worst ' + st.worst.toFixed(1) + ' ms');
   say('     graphics: ' + await js("(() => { const g = webGame.renderer.gl, e = g.getExtension('WEBGL_debug_renderer_info'); return g.getParameter(e.UNMASKED_RENDERER_WEBGL) + ', GL error ' + g.getError(); })()"));
 
-  // 6. The mouse, then a pretend controller.
+  // 6. The mouse, in games that have one, then a pretend controller.
   await tap('F11', 'F11');
   await click(512, 400);
   check('with KEYS a click does not start a game', (await state()).phase === 0);
-  await tap('F8', 'F8');
-  await js('window.testHold = true'); await shoot('title_mouse'); await shoot('title_mouse_other', f(12)); await js(f(12)); await js('window.testHold = false');
-  await tap('F5', 'F5');
-  await click(512, 400);
-  check('with MOUSE a click closes a page', (await state()).phase === 0);
-  await click(512, 400);
-  check('with MOUSE a click starts a game', (await state()).phase !== 0);
-  await sleep(2600);
-  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 400, y: own.mouseY ?? 500 });
-  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 300, y: own.mouseY ?? 500 });
-  await sleep(1000);
-  const mx = (await state()).x;
-  await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 700, y: own.mouseY ?? 500 });
-  await sleep(own.mouseTurn ?? 1000);
-  check('the ship follows the mouse', (await state()).x > mx + own.mouseRight, mx.toFixed(0) + ' to ' + (await state()).x.toFixed(0));
-  await tap('F11', 'F11');
+  if (own.mouse !== false) {
+    await tap('F8', 'F8');
+    await js('window.testHold = true'); await shoot('title_mouse'); await shoot('title_mouse_other', f(12)); await js(f(12)); await js('window.testHold = false');
+    await tap('F5', 'F5');
+    await click(512, 400);
+    check('with MOUSE a click closes a page', (await state()).phase === 0);
+    await click(512, 400);
+    check('with MOUSE a click starts a game', (await state()).phase !== 0);
+    await sleep(2600);
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 400, y: own.mouseY ?? 500 });
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 300, y: own.mouseY ?? 500 });
+    await sleep(1000);
+    const mx = (await state()).x;
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 700, y: own.mouseY ?? 500 });
+    await sleep(own.mouseTurn ?? 1000);
+    check('the ship follows the mouse', (await state()).x > mx + own.mouseRight, mx.toFixed(0) + ' to ' + (await state()).x.toFixed(0));
+    await tap('F11', 'F11');
+  }
   await js(`window.pad = { index: 0, connected: true, mapping: 'standard', id: 'DualSense Wireless Controller (Vendor: 054c)', axes: [0,0,0,0],
     buttons: Array.from({ length: 17 }, () => ({ value: 0 })), vibrationActuator: { playEffect: async () => { window.rumbles = (window.rumbles || 0) + 1; } } };
     navigator.getGamepads = () => [window.pad]`);

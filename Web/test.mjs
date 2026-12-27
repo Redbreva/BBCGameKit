@@ -164,8 +164,15 @@ try {
 
   // 6. The mouse, then a pretend controller.
   await tap('F11', 'F11');
+  await click(512, 400);
+  check('with KEYS a click does not start a game', (await state()).phase === 0);
   await tap('F8', 'F8');
-  await tap('F1', 'F1');
+  await js('window.testHold = true'); await shoot('title_mouse'); await shoot('title_mouse_other', f(12)); await js(f(12)); await js('window.testHold = false');
+  await tap('F5', 'F5');
+  await click(512, 400);
+  check('with MOUSE a click closes a page', (await state()).phase === 0);
+  await click(512, 400);
+  check('with MOUSE a click starts a game', (await state()).phase !== 0);
   await sleep(2600);
   await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 400, y: 500 });
   await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 300, y: 500 });
@@ -180,6 +187,8 @@ try {
     navigator.getGamepads = () => [window.pad]`);
   await sleep(100);
   await tap('F8', 'F8');
+  await click(512, 400);
+  check('with JOYSTICK a click does not start a game', (await state()).phase === 0);
   const press = async b => { await js('pad.buttons[' + b + '].value = 1'); await sleep(120); await js('pad.buttons[' + b + '].value = 0'); await sleep(120); };
   await press(0);
   check('the controller starts a game', (await state()).phase !== 0);

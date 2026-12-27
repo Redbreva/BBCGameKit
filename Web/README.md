@@ -45,7 +45,7 @@ This works for the games made on the Galaxian pattern: `GameScene`, `Effects`, `
 | File | What |
 |---|---|
 | `game.sh` | The game's name, the files that draw its artwork, and its port for `serve` |
-| `look.js` | The shaders that are the game's own: the backdrop, the final picture and the strength of the glow |
+| `look.js` | The shaders that are the game's own: the backdrop, the final picture and the strength of the glow. `smooth = true` if its BBC picture uses the smooth sampler |
 | `Join.swift` | `isTyping`, `testState` and `testSet`, as `Sources/Game/WebMain.swift` describes |
 | `test.mjs` | What the test needs to know about the game |
 | `web.sh` | The same few lines in every game, which call the `web.sh` here |
@@ -54,6 +54,7 @@ Points to watch:
 
 - `Int` is 32 bits on the web. The build stops if it finds a shift that needs 64.
 - WebGL does not define `smoothstep` with its edges reversed, which Metal allows. Use `mstep` for those.
+- A game whose `FrameData` has a `soft` flag gets its title backdrop blurred, by the amount set in BBCFrame's `TitleBackdrop`.
 - If the game calls something of Apple's that is not in `AppleShims`, the build says so. `String(format:)` there knows only the
   forms its comment lists.
 

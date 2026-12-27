@@ -1,4 +1,5 @@
 import AppleShims
+import BBCFrame
 
 @_extern(wasm, module: "env", name: "js_draw")
 func js_draw(_ world: Int32, _ worldCount: Int32, _ hud: Int32, _ hudCount: Int32, _ overlay: Int32, _ overlayCount: Int32, _ uniforms: Int32)
@@ -35,6 +36,11 @@ final class Atlas {
     }
 }
 
+/// True for a title page whose picture is blurred behind the lettering. Games that do this have a `soft` of their own in FrameData.
+protocol MaybeSoft {}
+extension MaybeSoft { var soft: Bool { false } }
+extension FrameData: MaybeSoft {}
+
 /// Hands each frame to the page, which draws it with WebGL (page/render.js).
 final class Renderer {
     let atlas: Atlas
@@ -54,6 +60,7 @@ final class Renderer {
         put(frame.composite.a, 16)
         put(frame.composite.flash, 20)
         uniforms[32] = frame.terrain == nil ? 0 : 1
+        uniforms[33] = frame.soft ? TitleBackdrop.blur : 0
         if let t = frame.terrain {
             withUnsafeBytes(of: t) { raw in
                 let f = raw.bindMemory(to: Float.self)

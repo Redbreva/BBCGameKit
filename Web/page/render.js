@@ -113,6 +113,22 @@ void main() {
      + drawn(src, uv + t * vec2(-1, 1)).rgb + drawn(src, uv + t * vec2(1, 1)).rgb;
   colour = vec4(c / 16.0 * p.y, 1.0);
 }`;
+// A Gaussian blur along one direction, for the picture behind a title page.
+const BLUR = HEAD + `
+uniform sampler2D src;
+uniform vec4 p;                       // direction, and the blur's size in pixels
+void main() {
+  ivec2 at = ivec2(gl_FragCoord.xy), last = textureSize(src, 0) - 1, along = ivec2(p.xy);
+  int reach = int(ceil(p.z * 3.0));
+  vec4 sum = vec4(0.0);
+  float total = 0.0;
+  for (int i = -reach; i <= reach; i++) {
+    float k = exp(-0.5 * float(i * i) / (p.z * p.z));
+    sum += texelFetch(src, clamp(at + along * i, ivec2(0), last), 0) * k;
+    total += k;
+  }
+  colour = sum / total;
+}`;
 const COMPOSITE = HEAD + `
 uniform sampler2D scene;
 uniform sampler2D bloom;
@@ -150,7 +166,7 @@ export function makeRenderer(canvas, art) {
     return { use: () => gl.useProgram(p), at: n => at[n] ??= gl.getUniformLocation(p, n) };
   }
   const backdrop = program(FULL, BACKDROP), sprite = program(SPRITE_V, SPRITE_F), prefilter = program(FULL, PREFILTER),
-    down = program(FULL, DOWN), up = program(FULL, UP), composite = program(FULL, COMPOSITE), present = program(FULL, PRESENT);
+    down = program(FULL, DOWN), up = program(FULL, UP), blur = program(FULL, BLUR), composite = program(FULL, COMPOSITE), present = program(FULL, PRESENT);
 
   function sampler(min, mag, sharp) {
     const s = gl.createSampler();
@@ -176,7 +192,7 @@ export function makeRenderer(canvas, art) {
   gl.bufferData(gl.ARRAY_BUFFER, STRIDE * MAX, gl.DYNAMIC_DRAW);
   for (let i = 0; i < 4; i++) { gl.enableVertexAttribArray(i); gl.vertexAttribDivisor(i, 1); }
 
-  let targets = null, final = null;
+  let targets = null, final = null, spare = null;
   function target(w, h, format) {
     const tex = gl.createTexture(), fbo = gl.createFramebuffer();
     gl.bindTexture(gl.TEXTURE_2D, tex);
@@ -250,7 +266,17 @@ export function makeRenderer(canvas, art) {
       gl.uniform4fv(backdrop.at('u'), u.subarray(36, 128));
       whole();
     }
-    sprites(first[0], lists[0][1], u.subarray(0, 4), mode === 0 ? mip : nearest);
+    sprites(first[0], lists[0][1], u.subarray(0, 4), mode === 0 || look.smooth ? mip : nearest);
+    if (u[33] > 0) {
+      if (spare?.w !== pw || spare.h !== ph) { if (spare) drop(spare); spare = target(pw, ph, gl.RGBA16F); }
+      for (const [to, from, x, y] of [[spare, scene, 1, 0], [scene, spare, 0, 1]]) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, to.fbo);
+        blur.use();
+        picture(0, from.tex, nearest);
+        gl.uniform4f(blur.at('p'), x, y, u[33] * pw / 1024, 0);
+        whole();
+      }
+    }
     sprites(first[1], lists[1][1], u.subarray(4, 8), mip);
 
     function pass(to, from, p, a, b) {

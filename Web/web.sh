@@ -41,6 +41,10 @@ TO="$NEW/package/Sources"
 APP="$TO/${NAME}Web"
 
 for m in BBCFrame BBCController BBCHighScores; do web "$KIT/Sources/$m/$m.swift" > "$TO/$m/$m.swift"; done
+# How soft and dark the picture behind a title page is; the page does the blurring. Older releases have none.
+{ echo 'import AppleShims'; echo 'public enum TitleBackdrop {'
+  grep -hE '^    public static let (blur|fade|linearFade): ' "$KIT/Sources/BBCFrame/TitleBackdrop.swift" 2>/dev/null || echo '    public static let blur: Float = 0'
+  echo '}'; } > "$TO/BBCFrame/TitleBackdrop.swift"
 for f in "$GAME/Sources/${NAME}Core"/*.swift; do web "$f" > "$TO/${NAME}Core/${f:t}"; done
 for f in GameScene Effects Batch Input Audio; do web "$FROM/$f.swift" > "$APP/$f.swift"; done
 # The parts of three more files that are not tied to Metal or Core Graphics.

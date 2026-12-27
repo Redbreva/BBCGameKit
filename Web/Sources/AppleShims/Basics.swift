@@ -47,6 +47,15 @@ public struct Date: Sendable {
     public init() { timeIntervalSince1970 = TimeInterval(time(nil)) }
 }
 
+extension Int {
+    /// 12,000: with commas wherever the player is, though the Mac follows its own region's style.
+    public func formatted() -> String {
+        var text = String(magnitude), i = text.count - 3
+        while i > 0 { text.insert(",", at: text.index(text.startIndex, offsetBy: i)); i -= 3 }
+        return (self < 0 ? "-" : "") + text
+    }
+}
+
 // MARK: Geometry
 
 public struct CGPoint: Equatable, Hashable, Sendable {

@@ -86,17 +86,20 @@ try {
   await open();
   check('starts in the BBC picture', (await state()).display === 2);
   say('     first load ' + Math.round(await js('webGame.stats.loadMs')) + ' ms');
-  await js("window.testHold = true; localStorage.setItem(document.body.dataset.game + '.setting.displayMode', 'i:0')");
+  const [setting, hiRes] = own.hiRes ?? ['displayMode', 'i:0'];
+  await js(`window.testHold = true; localStorage.setItem(document.body.dataset.game + '.setting.${setting}', '${hiRes}')`);
   await open();
   check('remembers Hi-Res', (await state()).display === 0);
   await js('window.testHold = true; for (let i = 0; i < 180; i++) webGame.step(1/60)');
   const f = n => `webGame.game.game_key([122,120,99,118,96,97,98,100,101,109,103,111][${n - 1}],1,0); webGame.step(1/60); webGame.game.game_key([122,120,99,118,96,97,98,100,101,109,103,111][${n - 1}],0,0)`;
   await shoot('00_title');
   await shoot('10_title_micro', f(12));
-  await shoot('scoring_micro', f(7));
-  await shoot('05_scoring', f(12));
-  await shoot('01_high_scores', f(5));
-  await shoot('controls', f(6));
+  if (own.titlePages !== false) {
+    await shoot('scoring_micro', f(7));
+    await shoot('05_scoring', f(12));
+    await shoot('01_high_scores', f(5));
+    await shoot('controls', f(6));
+  } else await js(f(12));
 
   // 2. A real game, on the keyboard, in real time.
   await open();
@@ -136,8 +139,9 @@ try {
     check(name, (await js(`webGame.game.test_state(${which})`)) < n);
   }
   if (own.steady) await js(own.steady);
-  if (own.numberKeys) await tap('KeyP', 'p'); else await tap('Digit2', '2');
-  check(own.numberKeys ? 'P pauses' : '2 pauses, as F2', (await state()).paused === 1);
+  const pause = own.pauseKey ?? ['KeyP', 'p'];
+  if (own.numberKeys) await tap(...pause); else await tap('Digit2', '2');
+  check(own.numberKeys ? pause[1].toUpperCase() + ' pauses' : '2 pauses, as F2', (await state()).paused === 1);
   await js('window.testHold = true'); await shoot('paused'); await js('window.testHold = false');
   await tap('F2', 'F2');
   check('F2 carries on', (await state()).paused === 0);
@@ -186,10 +190,10 @@ try {
   await key(...FIRE, true); await sleep(6000); await key(...FIRE, false);
   const st = await js('({ ...webGame.stats })');
   say('     Hi-Res play: ' + (st.frames / 6).toFixed(0) + ' frames a second, ' + (st.work / st.frames).toFixed(2) + ' ms of work each, worst ' + st.worst.toFixed(1) + ' ms');
-  say('     graphics: ' + await js("(() => { const g = webGame.renderer.gl, e = g.getExtension('WEBGL_debug_renderer_info'); return g.getParameter(e.UNMASKED_RENDERER_WEBGL) + ', GL error ' + g.getError(); })()"));
+  say('     graphics: ' + await js("(() => { const g = webGame.renderer.gl; if (!g) return 'a 2D canvas'; const e = g.getExtension('WEBGL_debug_renderer_info'); return g.getParameter(e.UNMASKED_RENDERER_WEBGL) + ', GL error ' + g.getError(); })()"));
 
   // 6. The mouse, in games that have one, then a pretend controller.
-  await tap('F11', 'F11');
+  await tap(...own.home ?? ['F11', 'F11']);
   await click(512, 400);
   check('with KEYS a click does not start a game', (await state()).phase === 0);
   check('Ctrl with a letter is the browser\'s on the title page', !(await ctrlLetter()));
@@ -217,7 +221,7 @@ try {
     buttons: Array.from({ length: 17 }, () => ({ value: 0 })), vibrationActuator: { playEffect: async () => { window.rumbles = (window.rumbles || 0) + 1; } } };
     navigator.getGamepads = () => [window.pad]`);
   await sleep(100);
-  await tap('F8', 'F8');
+  if (own.padKey !== false) await tap('F8', 'F8');
   await click(512, 400);
   check('with JOYSTICK a click does not start a game', (await state()).phase === 0);
   const press = async b => { await js('pad.buttons[' + b + '].value = 1'); await sleep(120); await js('pad.buttons[' + b + '].value = 0'); await sleep(120); };
@@ -228,12 +232,14 @@ try {
   const p0 = (await state()).x;
   await js('pad.axes[0] = 1; pad.buttons[7].value = ' + (own.stickAlone ? 0 : 1)); await sleep(700); await js('pad.axes[0] = 0; pad.buttons[7].value = 0');
   check('its stick moves the ship', (await state()).x > p0 + own.stickRight);
-  if (own.rumble) await js(own.rumble);
-  // Not drawn, as that many frames at once would fill the graphics queue and hold up the presses that follow.
-  await js(`window.testHold = true; window.realDraw = webGame.renderer.draw; webGame.renderer.draw = () => {}; pad.buttons[7].value = 1;
-    for (let i = 0; i < 7200 && !window.rumbles; i++) webGame.step(1/60);
-    pad.buttons[7].value = 0; webGame.renderer.draw = realDraw; window.testHold = false`);
-  check('it rumbles', await js('window.rumbles > 0'));
+  if (own.rumbles !== false) {
+    if (own.rumble) await js(own.rumble);
+    // Not drawn, as that many frames at once would fill the graphics queue and hold up the presses that follow.
+    await js(`window.testHold = true; window.realDraw = webGame.renderer.draw; webGame.renderer.draw = () => {}; pad.buttons[7].value = 1;
+      for (let i = 0; i < 7200 && !window.rumbles; i++) webGame.step(1/60);
+      pad.buttons[7].value = 0; webGame.renderer.draw = realDraw; window.testHold = false`);
+    check('it rumbles', await js('window.rumbles > 0'));
+  }
   if (own.steady) await js(own.steady);
   await press(9);
   check('Options pauses', (await state()).paused === 1);

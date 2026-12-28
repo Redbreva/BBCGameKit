@@ -35,7 +35,7 @@ KIT="$BUILD/.kit/checkouts/BBCGameKit"
 NEW="$BUILD/.new"
 rm -rf "$NEW"
 mkdir -p "$NEW"/package/Sources/{AppleShims,BBCFrame,BBCController,BBCHighScores,"$MODULE"Core,"$MODULE"Web} "$NEW/exporter/Sources/Exporter"
-APPLE='AppKit|AVFoundation|Accelerate|CoreGraphics|CoreHaptics|CoreText|Foundation|GameController|ImageIO|Metal|MetalKit|QuartzCore|os|os\.lock|simd'
+APPLE='AppKit|AVFoundation|Accelerate|Compression|CoreGraphics|CoreHaptics|CoreText|Foundation|GameController|ImageIO|Metal|MetalKit|QuartzCore|os|os\.lock|simd'
 # Objective-C selectors, which the web has none of, become closures.
 web() { sed -E -e "s/^import ($APPLE)$/import AppleShims/" -e 's/Double\(1 << 53\)/9007199254740992.0/' -e 's/@objc (private )?func/\1func/' \
   -e 's/addObserver\(self, selector: #selector\(([A-Za-z]+)\), name: ([.A-Za-z]+), object: nil\)/addObserver(forName: \2, object: nil, queue: .main) { [weak self] in self?.\1($0) }/' "$1"; }
@@ -49,6 +49,13 @@ for m in BBCFrame BBCController BBCHighScores; do web "$KIT/Sources/$m/$m.swift"
   grep -hE '^    public static let (blur|fade|linearFade): ' "$KIT/Sources/BBCFrame/TitleBackdrop.swift" 2>/dev/null || echo '    public static let blur: Float = 0'
   echo '}'; } > "$TO/BBCFrame/TitleBackdrop.swift"
 for f in "$GAME/Sources/${MODULE}Core"/*.swift; do web "$f" > "$TO/${MODULE}Core/${f:t}"; done
+if [[ "${KIND:-}" == painted ]]; then
+# A game that paints its picture with Core Graphics: the files named in APP_FILES, and any parts of others that its take() copies out.
+# Foundation's Data is Bytes there, as the Data in AppleShims is only text.
+for f in $APP_FILES; do web "$FROM/$f.swift" > "$APP/$f.swift"; done
+[[ -z "${functions[take]:-}" ]] || take
+sed -i '' -E 's/[[:<:]]Data\(/Bytes(/g' "$TO/${MODULE}Core"/*.swift "$APP"/*.swift
+else
 for f in GameScene Effects Batch Input Audio; do web "$FROM/$f.swift" > "$APP/$f.swift"; done
 # Artwork files the game itself reads something from; the pictures in them are left out, as the atlas has them.
 for f in ${USES:-}; do web "$FROM/$f.swift" | sed -E 's/"[A-Za-z0-9+\/=]{200,}"/""/' > "$APP/$f.swift"; done
@@ -56,15 +63,28 @@ for f in ${USES:-}; do web "$FROM/$f.swift" | sed -E 's/"[A-Za-z0-9+\/=]{200,}"/
 web "$FROM/Renderer.swift" | sed '/^final class Renderer/,$d' > "$APP/FrameData.swift"
 web "$FROM/Atlas.swift" | sed -E -e '/^(\/\/\/ (Builds the single|Dual-layer 4096x4096) texture atlas|final class Atlas )/,$d' -e '/^    var ctFont: CTFont/,/^    }/d' > "$APP/AtlasTypes.swift"
 [[ ! -f "$FROM/Art.swift" ]] || { echo 'import AppleShims'; web "$FROM/Art.swift" | sed -n '/^struct SplitMix/,/^}/p'; } > "$APP/SplitMix.swift"
+fi
 if grep -rnE '<< *(3[2-9]|[45][0-9]|6[0-3])' "$TO"; then echo "A shift above needs more than 32 bits" >&2; exit 1; fi
 
 cp "$KIT_WEB"/Sources/AppleShims/*.swift "$TO/AppleShims/"
-cp "$KIT_WEB"/Sources/Game/*.swift "$WEB/Join.swift" "$APP/"
+if [[ "${KIND:-}" == painted ]]; then
+  cp "$KIT_WEB"/Sources/Painted/Shims/*.swift "$TO/AppleShims/"
+  cp "$KIT_WEB"/Sources/Painted/Game/*.swift "$WEB/Join.swift" "$APP/"
+else
+  cp "$KIT_WEB"/Sources/Game/*.swift "$WEB/Join.swift" "$APP/"
+fi
 sed "s/GAME/$MODULE/g" "$KIT_WEB/Package.swift.in" > "$NEW/package/Package.swift"
 # Only files that have changed are replaced, so that Swift need not compile the rest again.
 rsync -rc --delete "$NEW/package/" "$BUILD/package/"
 
 # ---- Artwork: drawn once on this Mac by the game's own code.
+if [[ "${KIND:-}" == painted ]]; then
+# Or, for a painted game, the files it reads, just as they are, and its lettering.
+rm -rf "$NEW"
+mkdir -p "$BUILD/packer"
+swiftc -O "$KIT_WEB/Sources/Painted/Exporter/main.swift" -o "$BUILD/packer/pack"
+"$BUILD/packer/pack" "$BUILD" "$GAME" $FILES -- $FONTS
+else
 cp "$KIT_WEB/Sources/Exporter/main.swift" "$NEW/exporter/Sources/Exporter/"
 sed -E 's/^    private(\(set\))? (var|let) /    \2 /' "$FROM/Atlas.swift" > "$NEW/exporter/Sources/Exporter/Atlas.swift"    # so that the exporter can read it
 for f in $ART; do cp "$FROM/$f.swift" "$NEW/exporter/Sources/Exporter/"; done
@@ -89,6 +109,7 @@ rsync -rc --delete "$NEW/exporter/" "$BUILD/exporter/"
 rm -rf "$NEW"
 # Without this, a game that keeps pictures in a dictionary would have them in a different order each time.
 SWIFT_DETERMINISTIC_HASHING=1 swift run -c release --package-path "$BUILD/exporter" --scratch-path "$BUILD/.exporter" Exporter "$BUILD"
+fi
 gzip -9 -n -c "$BUILD/atlas.raw" > "$SITE/atlas.bin"
 LAYERS=("$SITE/atlas.bin")
 if [[ "$(head -1 "$BUILD/atlas.txt")" == *normals ]]; then
@@ -106,9 +127,11 @@ cp "$(wasm --show-bin-path)/${MODULE}Web.wasm" "$BUILD/$ID.wasm"
 gzip -9 -n -c "$BUILD/$ID.opt.wasm" > "$SITE/$ID.bin"
 
 # ---- The page. ?v=BUILD becomes a mark made from the contents, so browsers fetch new files after a change and keep old ones.
-V=$(cat "$KIT_WEB"/page/* "$WEB/look.js" "${LAYERS[@]}" "$SITE/atlas.txt" "$SITE/$ID.bin" | shasum | cut -c1-10)
-for f in "$KIT_WEB"/page/{game,render,speaker}.js "$WEB/look.js"; do sed "s/?v=BUILD/?v=$V/g" "$f" > "$SITE/${f:t}"; done
-grep -q 'contains(\.control)' "$FROM/Input.swift" && ctrl=' data-ctrl' || ctrl=''       # whether Ctrl is a key in this game
+RENDER=("$KIT_WEB/page/render.js")
+[[ "${KIND:-}" != painted ]] || RENDER+=("$KIT_WEB/painted/render.js")          # instead of that one
+V=$(cat "$KIT_WEB"/page/* "${RENDER[@]:1}" "$WEB/look.js" "${LAYERS[@]}" "$SITE/atlas.txt" "$SITE/$ID.bin" | shasum | cut -c1-10)
+for f in "$KIT_WEB"/page/{game,speaker}.js "${RENDER[-1]}" "$WEB/look.js"; do sed "s/?v=BUILD/?v=$V/g" "$f" > "$SITE/${f:t}"; done
+grep -qs 'contains(\.control)' "$FROM/Input.swift" && ctrl=' data-ctrl' || ctrl=''       # whether Ctrl is a key in this game
 sed -e "s/?v=BUILD/?v=$V/g" -e "s/CTRL_KEY/$ctrl/" -e "s/GAME_ID/$ID/g" -e "s/GAME/$NAME/g" "$KIT_WEB/page/index.html" > "$SITE/index.html"
 cp "$KIT_WEB/page/htaccess" "$SITE/.htaccess"
 for f in ${NOTICES:-}; do cp "$GAME/$f" "$SITE/$f.txt"; done        # licences that must go with the game

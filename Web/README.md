@@ -1,8 +1,8 @@
 # The games in a web browser
 
-What the web versions of the games share. A game's own Swift source is compiled to WebAssembly and drawn with WebGL 2: the
-rules, screens, effects, input and sound are the Mac game's, with only the imports of Apple's frameworks changed. Nothing here is
-part of the `BBCGameKit` Swift package, and the Mac games do not use it.
+What the web versions of the games share. A game's own Swift source is compiled to WebAssembly and drawn with WebGL 2, or
+on a 2D canvas if the Mac game paints its picture with Core Graphics (see "Painted games" below). The rules, screens, effects, input
+and sound are the Mac game's, with only the imports of Apple's frameworks changed. Nothing here is part of the `BBCGameKit` Swift package, and the Mac games do not use it.
 
 ## Building a game
 
@@ -34,6 +34,7 @@ a code made from their contents, so browsers fetch new ones after a change.
 | `Sources/AppleShims` | Small stand-ins for the parts of Apple's frameworks the games use |
 | `Sources/Game` | Joins a game to the page |
 | `Sources/Exporter` | A Mac tool that saves the artwork, drawn by the game's own code |
+| `Sources/Painted`, `painted` | The same three things, and the drawing, for painted games |
 | `page` | The page: WebGL drawing, keys, mouse, controllers, sound, saved settings |
 | `test.mjs` | The browser test |
 
@@ -95,12 +96,29 @@ is drawn on the finished picture, by going first in `overlay`, and its BBC pictu
 
 Fortress is the example of `place` and `bloom.widest`, and Snapper of the maze. Some of Fortress's pages have no backdrop, and its `Join.swift` has those drawn plainly even in Hi-Res.
 
+### Painted games
+
+Manic Miner is the example of a game with no Metal renderer, which paints each frame with Core Graphics. Its painting code is compiled
+as it is: a stand-in for Core Graphics makes a list of what it draws, and `painted/render.js` draws that on a 2D canvas. There is no
+`GameScene`, `Atlas` or shader, and `look.js` has only the sound. Its `game.sh` has:
+
+- `KIND=painted`.
+- `APP_FILES`: the files in `Sources/<Game>App` to use whole.
+- `take()`, if it needs parts of another file, such as `main.swift`: it copies them out with `sed`. The build stops if they no longer fit.
+- `FILES`: the files and folders the game reads, which are packed as they are.
+- `FONTS`: the fonts it writes with. Their letters are drawn large on this Mac and packed, so the web needs no fonts. Small letters are
+  thickened as macOS does it, by amounts measured with Menlo.
+
+`Join.swift` has a class that conforms to `PaintedGame` (see `Sources/Painted/Game/WebMain.swift`) and does what the Mac game's window does.
+The stand-in covers only what Manic Miner draws: lines, rectangles, rounded rectangles, pictures and lettering. Gradients, ellipses, shadows,
+turned pictures and filters would have to be added. `test.mjs` can say that a game has no title pages, rumble or `F8` for the controller.
+
 ## Differences from the Mac
 
 - The number keys `1` to `9`, `0`, `-` and `=` do the same as `F1` to `F12`, as browsers and Windows use some of those. A game that has
   its own use for some keeps them in play: `1`, `2` and `3` fire Missile Command's batteries, `1` and `2` dig
   and fill in Monsters, `1` to `6` and `0` choose the planet and its gravity in Thrust,
-  and `1` to `4` are Imogen's forms.
+  and `1` to `4` are Imogen's forms. In Manic Miner all ten are for walking, jumping and the cheat.
 - On Windows and Linux `Ctrl+W` closes the tab, and no page can stop it. In games that use `Ctrl`, don't steer with `W` as well there.
   In those games other letters go to the game while it is being played, even with `Ctrl` held. Everywhere else `Ctrl` with a letter
   is the browser's, except Imogen's `Ctrl+S` and `Ctrl+L`.

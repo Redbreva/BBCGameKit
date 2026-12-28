@@ -83,7 +83,11 @@ to the end of the world's sprites, and moves the origin of its positions from a 
 
 - `onTop = true` draws the lettering on the finished picture, after the glow and the title page's blur, with `hudSprites` over it.
 - `plain = true` smooths the artwork from its full size only, as a Metal sampler with no mipmaps does.
-- `bloom.levels` is how many times the glow is halved, if not 6.
+- `bloom.levels` is how many times the glow is halved, if not 6, and `bloom.widest` keeps only the widest of those instead of adding
+  them together.
+- `place` says where a corner of a sprite goes, for a game that also slants sprites or draws them as parallelograms.
+
+Fortress is the example of the last two. Some of its pages have no backdrop, and its `Join.swift` has those drawn plainly even in Hi-Res.
 
 ## Differences from the Mac
 

@@ -203,8 +203,10 @@ try {
     await sleep(2600);
     await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 400, y: own.mouseY ?? 500 });
     await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 300, y: own.mouseY ?? 500 });
+    if (own.mouseSteady) await js(own.steady);
     await sleep(1000);
     const mx = (await state()).x;
+    if (own.mouseSteady) await js(own.steady);
     await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 700, y: own.mouseY ?? 500 });
     await sleep(own.mouseTurn ?? 1000);
     check('the ship follows the mouse', (await state()).x > mx + own.mouseRight, mx.toFixed(0) + ' to ' + (await state()).x.toFixed(0));

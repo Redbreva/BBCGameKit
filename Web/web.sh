@@ -35,7 +35,7 @@ KIT="$BUILD/.kit/checkouts/BBCGameKit"
 NEW="$BUILD/.new"
 rm -rf "$NEW"
 mkdir -p "$NEW"/package/Sources/{AppleShims,BBCFrame,BBCController,BBCHighScores,"$MODULE"Core,"$MODULE"Web} "$NEW/exporter/Sources/Exporter"
-APPLE='AppKit|AVFoundation|Accelerate|CoreGraphics|CoreHaptics|CoreText|Foundation|GameController|Metal|MetalKit|QuartzCore|os|simd'
+APPLE='AppKit|AVFoundation|Accelerate|CoreGraphics|CoreHaptics|CoreText|Foundation|GameController|ImageIO|Metal|MetalKit|QuartzCore|os|simd'
 # Objective-C selectors, which the web has none of, become closures.
 web() { sed -E -e "s/^import ($APPLE)$/import AppleShims/" -e 's/Double\(1 << 53\)/9007199254740992.0/' -e 's/@objc (private )?func/\1func/' \
   -e 's/addObserver\(self, selector: #selector\(([A-Za-z]+)\), name: ([.A-Za-z]+), object: nil\)/addObserver(forName: \2, object: nil, queue: .main) { [weak self] in self?.\1($0) }/' "$1"; }

@@ -58,6 +58,13 @@ float fbm(vec2 p) {
   return v;
 }
 ` + look.backdrop;
+// Where a corner of a sprite goes. A game that also slants or stretches them has its own in look.js, as place.
+const PLACE = look.place ?? `
+vec2 place(vec2 corner) {
+  vec2 local = (corner - 0.5) * posSize.zw;
+  float c = cos(extra.x), s = sin(extra.x);
+  return vec2(local.x * c - local.y * s, local.x * s + local.y * c) + posSize.xy;
+}`;
 const SPRITE_V = `#version 300 es
 layout(location = 0) in vec4 posSize;
 layout(location = 1) in vec4 box;
@@ -66,11 +73,9 @@ layout(location = 3) in vec4 extra;
 uniform vec4 xform;
 out vec2 uv;
 out vec4 col;
+${PLACE}
 void main() {
-  vec2 corner = vec2(gl_VertexID & 1, gl_VertexID >> 1);
-  vec2 local = (corner - 0.5) * posSize.zw;
-  float c = cos(extra.x), s = sin(extra.x);
-  vec2 p = vec2(local.x * c - local.y * s, local.x * s + local.y * c) + posSize.xy;
+  vec2 corner = vec2(gl_VertexID & 1, gl_VertexID >> 1), p = place(corner);
   gl_Position = vec4((p - xform.xy) * xform.zw, 0.0, 1.0);
   uv = vec2(mix(box.x, box.z, corner.x), mix(box.w, box.y, corner.y));
   col = tint;
@@ -375,7 +380,7 @@ export function makeRenderer(canvas, art) {
       if (!(u[17] > 0)) return;       // the BBC picture has none, so skip the work
       pass(bloom[0], scene, prefilter, look.bloom.threshold, look.bloom.knee);
       for (let i = 1; i < bloom.length; i++) pass(bloom[i], bloom[i - 1], down, 0, 0);
-      gl.enable(gl.BLEND);
+      if (!look.bloom.widest) gl.enable(gl.BLEND);       // most games add the sizes of glow together; some keep only the widest
       gl.blendFunc(gl.ONE, gl.ONE);
       for (let i = bloom.length - 2; i >= 0; i--) pass(bloom[i], bloom[i + 1], up, 1, look.bloom.gain);
       gl.disable(gl.BLEND);

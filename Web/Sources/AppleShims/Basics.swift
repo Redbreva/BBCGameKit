@@ -117,9 +117,8 @@ public struct MTLClearColor { public init(red: Double, green: Double, blue: Doub
 public enum CharacterSet { case whitespacesAndNewlines }
 
 extension String {
-    /// Whole numbers only: %d, %5d, %07d.
     /// %d, %@, %x, %X and %f, with a width, leading zeros and a number of decimal places.
-    public init(format: String, _ arguments: CVarArg...) {
+    public init(format: String, _ arguments: Any...) {
         var out = "", next = 0
         var it = format.makeIterator()
         while let c = it.next() {
@@ -128,7 +127,7 @@ extension String {
             while let d = it.next() {
                 if d.isNumber || d == "." { spec.append(d); continue }
                 if d == "%" { out.append("%"); break }
-                let value: CVarArg? = next < arguments.count ? arguments[next] : nil
+                let value: Any? = next < arguments.count ? arguments[next] : nil
                 next += 1
                 let parts = spec.split(separator: ".", omittingEmptySubsequences: false)
                 let width = parts.first.flatMap { Int($0) } ?? 0, zeros = spec.hasPrefix("0")

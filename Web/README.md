@@ -86,8 +86,10 @@ to the end of the world's sprites, and moves the origin of its positions from a 
 - `bloom.levels` is how many times the glow is halved, if not 6, and `bloom.widest` keeps only the widest of those instead of adding
   them together.
 - `place` says where a corner of a sprite goes, for a game that also slants sprites or draws them as parallelograms.
+- A `backdrop` with a picture in it, such as Snapper's maze, can use the artwork itself as `art`: add the picture in `Export.swift` and
+  send where it is with the backdrop's own numbers.
 
-Fortress is the example of the last two. Some of its pages have no backdrop, and its `Join.swift` has those drawn plainly even in Hi-Res.
+Fortress is the example of `place` and `bloom.widest`, and Snapper of the maze. Some of Fortress's pages have no backdrop, and its `Join.swift` has those drawn plainly even in Hi-Res.
 
 ## Differences from the Mac
 

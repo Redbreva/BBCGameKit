@@ -33,6 +33,7 @@ const NUMBERS = look.numbers ?? 23;
 const BACKDROP = HEAD + `
 uniform vec4 u[${NUMBERS}];
 uniform sampler2D field;              // the shape of the ground, in the games that have one
+uniform sampler2D art;                // the artwork, for a backdrop with a picture in it
 #define cam u[0]
 #define params u[1]
 #define level u[2]
@@ -340,6 +341,10 @@ export function makeRenderer(canvas, art) {
         backdrop.use();
         gl.uniform4fv(backdrop.at('u'), u.subarray(36));
         if (fieldTex) picture(0, fieldTex, around);
+        if (backdrop.at('art')) {     // null if the shader doesn't use it
+          gl.uniform1i(backdrop.at('art'), 1);
+          picture(1, artTex, linear);
+        }
         whole();
       }
       if (u[26] > 0) {                // only inside the play field

@@ -108,6 +108,7 @@ try {
   let x0, x1;
   for (let tries = 0; tries < 3; tries++) {        // the ship may be hit just then
     if (tries) await sleep(4000);
+    if (own.keysSteady) await js(own.steady);
     x0 = (await state()).x;
     await key('ArrowRight', 'ArrowRight', true); await sleep(500); await key('ArrowRight', 'ArrowRight', false);
     x1 = (await state()).x;
@@ -265,6 +266,7 @@ try {
   await js('webGame.renderer.draw = realDraw; window.testHold = false');
   check('forty minutes of play without a crash', await js('soak.i === 144000'), JSON.stringify({ ...(await js('({ ...soak, phases: Object.keys(soak.phases).join() })')),
     memoryMB: [memory[0], memory[20], memory[39]], seconds: Math.round((Date.now() - before) / 1000) }));
+  check('and games were finished in them', await js('soak.games > 1'));
   check('no errors in the page', problems.length === 0, problems.slice(0, 5).join(' | '));
 } catch (e) {
   say('FAIL ' + e.stack + '\n' + problems.slice(0, 5).join('\n'));

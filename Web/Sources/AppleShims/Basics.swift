@@ -114,7 +114,7 @@ public struct MTLClearColor { public init(red: Double, green: Double, blue: Doub
 
 // MARK: Strings
 
-public enum CharacterSet { case whitespacesAndNewlines }
+public enum CharacterSet { case whitespaces, whitespacesAndNewlines }
 
 extension String {
     /// %d, %@, %x, %X and %f, with a width, leading zeros and a number of decimal places.

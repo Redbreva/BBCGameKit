@@ -74,6 +74,9 @@ try {
     windowsVirtualKeyCode: key.length === 1 ? key.toUpperCase().charCodeAt(0) : 0, ...(down && key.length === 1 ? { text: key } : {}) });
   const tap = async (code, k) => { await key(code, k, true); await sleep(50); await key(code, k, false); await sleep(60); };
   const click = async (x, y) => { for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 }); await sleep(80); };
+  // Whether the game takes a letter while Ctrl is held, and so keeps it from the browser.
+  const ctrlLetter = () => js(`(() => { const send = type => { const e = new KeyboardEvent(type, { code: 'KeyD', key: 'd', ctrlKey: true, bubbles: true, cancelable: true }); document.body.dispatchEvent(e); return e.defaultPrevented; };
+    const taken = send('keydown'); send('keyup'); window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Control', code: 'ControlLeft' })); return taken; })()`);
   const shoot = async (name, before = 'webGame.step(0)') => {
     const d = await js(`(() => { ${before}; return document.getElementById('screen').toDataURL('image/png'); })()`);
     await writeFile(path.join(out, name + '.png'), Buffer.from(d.split(',')[1], 'base64'));
@@ -111,6 +114,8 @@ try {
     if (x1 > x0 + own.stepRight) break;
   }
   check('right arrow moves the ship', x1 > x0 + own.stepRight, x0 + ' to ' + x1);
+  const usesCtrl = await js("'ctrl' in document.body.dataset");
+  check('Ctrl with a letter is ' + (usesCtrl ? 'the game\'s in play' : 'the browser\'s'), await ctrlLetter() === usesCtrl);
   if (own.play) await own.play({ js, key, tap, click, shoot, state, check, open, sleep });
   else {
     if (own.beforeFiring) await js(own.beforeFiring);
@@ -167,7 +172,7 @@ try {
     await tap('Enter', 'Enter');
     await sleep(200);
     const saved = await js(`localStorage.getItem(document.body.dataset.game + './saves/' + ${own.saves ? JSON.stringify(own.saves) : 'document.title'} + '/highscores.json')`);
-    check('the initials are saved, digits and all', /"M4K"/.test(saved ?? ''), (saved ?? 'nothing').slice(0, 120));
+    check('the initials are saved, digits and all', /"M4K"/i.test(saved ?? ''), (saved ?? 'nothing').slice(0, 120));
   }
   await open();
   await js('window.testHold = true'); await shoot('after_reload', f(5)); await js('window.testHold = false');
@@ -186,6 +191,7 @@ try {
   await tap('F11', 'F11');
   await click(512, 400);
   check('with KEYS a click does not start a game', (await state()).phase === 0);
+  check('Ctrl with a letter is the browser\'s on the title page', !(await ctrlLetter()));
   if (own.mouse !== false) {
     await tap('F8', 'F8');
     await js('window.testHold = true'); await shoot('title_mouse'); await shoot('title_mouse_other', f(12)); await js(f(12)); await js('window.testHold = false');

@@ -105,8 +105,12 @@ public enum NSEvent {
         public static let control = ModifierFlags(rawValue: 2)
         public static let option = ModifierFlags(rawValue: 4)
         public static let command = ModifierFlags(rawValue: 8)
+        public static let capsLock = ModifierFlags(rawValue: 16)
     }
 }
+
+/// Named by some games' frames; the page clears to black itself.
+public struct MTLClearColor { public init(red: Double, green: Double, blue: Double, alpha: Double) {} }
 
 // MARK: Strings
 

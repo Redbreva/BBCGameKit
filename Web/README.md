@@ -40,12 +40,13 @@ a code made from their contents, so browsers fetch new ones after a change.
 ## Adding a game
 
 This works for the games made on the Galaxian pattern: `GameScene`, `Effects`, `Batch`, `Input`, `Audio`, `Renderer`, `Atlas` and
-`Art` in `Sources/<Game>App`, and the rules in `Sources/<Game>Core`. The game's `Web` folder needs:
+`Art` in `Sources/<Game>App`, and the rules in `Sources/<Game>Core`. It also works for those on the later pattern that Meteors,
+Fortress and Snapper share, with more in `Join.swift` (see "The later pattern" below). The game's `Web` folder needs:
 
 | File | What |
 |---|---|
-| `game.sh` | The game's name, the files that draw its artwork, and its port for `serve`. `USES` lists any of those files the game itself reads. A space in the name is left out of the module names (`RocketRaidApp`) and is a hyphen in the build folder (`Rocket-Raid-Web`) |
-| `look.js` | The shaders that are the game's own: the backdrop, the final picture and the strength of the glow. `smooth = true` if its BBC picture uses the smooth sampler; `room` is how many seconds its reverb takes to fade, if it is not a medium hall (0 for none, when the game makes its own echo) |
+| `game.sh` | The game's name, the files that draw its artwork, and its port for `serve`. `NOTICES` lists any licences in the repository that must be copied to the site. `USES` lists any of those files the game itself reads. A space in the name is left out of the module names (`RocketRaidApp`) and is a hyphen in the build folder (`Rocket-Raid-Web`) |
+| `look.js` | The shaders that are the game's own: the backdrop, the final picture and the strength of the glow. `smooth = true` if its BBC picture uses the smooth sampler; `room` is how many seconds its reverb takes to fade, if it is not a medium hall (0 for none, when the game makes its own echo). `rate` is the game's samples a second, if not 48,000, and `volume` how loud it plays, for a game with no reverb |
 | `Join.swift` | `isTyping`, `testState` and `testSet`, as `Sources/Game/WebMain.swift` describes, and `numberKeysInPlay` if the game uses number keys itself |
 | `test.mjs` | What the test needs to know about the game |
 | `web.sh` | The same few lines in every game, which call the `web.sh` here |
@@ -69,8 +70,20 @@ Points to watch:
 - A game with no score to make has a `play` of its own in `test.mjs`, tried instead of firing and typing initials. Imogen again.
 - A game that doesn't use `Shift` or `Ctrl` needs an empty `flagsChanged` on `InputManager`, in `Join.swift`. Monsters is the example.
   One that never uses the mouse may need an empty `mouseMoved` or `mouseButton`. Thrust is the example.
+- A game that turns with `Caps Lock` is told when it is on, in `flagsChanged`. Meteors is the example.
 - If the game calls something of Apple's that is not in `AppleShims`, the build says so. `String(format:)` there knows only the
   forms its comment lists.
+
+### The later pattern
+
+Meteors is the example of a game whose renderer was written later. Its `Join.swift` gives the shared code the names it expects
+(`TerrainUniforms` for its `BackdropUniforms`, `Glyph` for `GlyphEntry`, `a` and `twist` for its `CompositeUniforms`), adds the light
+to the end of the world's sprites, and moves the origin of its positions from a corner of the picture to the middle. Its
+`Export.swift` does the same for the exporter, which can read the atlas's private parts. In `look.js`:
+
+- `onTop = true` draws the lettering on the finished picture, after the glow and the title page's blur, with `hudSprites` over it.
+- `plain = true` smooths the artwork from its full size only, as a Metal sampler with no mipmaps does.
+- `bloom.levels` is how many times the glow is halved, if not 6.
 
 ## Differences from the Mac
 
@@ -78,7 +91,8 @@ Points to watch:
   its own use for some keeps them in play: `1`, `2` and `3` fire Missile Command's batteries, `1` and `2` dig
   and fill in Monsters, `1` to `6` and `0` choose the planet and its gravity in Thrust,
   and `1` to `4` are Imogen's forms.
-- While `Ctrl` is held, letter keys belong to the browser (on Windows, `Ctrl+W` closes the tab). In games that fire with `Ctrl`, use
-  another fire key when steering with `W A S D`. The exceptions are Imogen's `Ctrl+S` and `Ctrl+L`.
+- On Windows and Linux `Ctrl+W` closes the tab, and no page can stop it. In games that use `Ctrl`, don't steer with `W` as well there.
+  In those games other letters go to the game while it is being played, even with `Ctrl` held. Everywhere else `Ctrl` with a letter
+  is the browser's, except Imogen's `Ctrl+S` and `Ctrl+L`.
 - The reverb is a close imitation of the Mac's.
 - A controller has no battery warning, light bar colours or trigger resistance.

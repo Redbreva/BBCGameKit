@@ -2,7 +2,8 @@ import AppleShims
 import BBCFrame
 
 @_extern(wasm, module: "env", name: "js_draw")
-func js_draw(_ world: Int32, _ worldCount: Int32, _ hud: Int32, _ hudCount: Int32, _ overlay: Int32, _ overlayCount: Int32, _ uniforms: Int32)
+func js_draw(_ world: Int32, _ worldCount: Int32, _ hud: Int32, _ hudCount: Int32, _ overlay: Int32, _ overlayCount: Int32,
+             _ more: Int32, _ moreCount: Int32, _ uniforms: Int32)
 
 @_extern(wasm, module: "env", name: "js_field")
 func js_field(_ pixels: Int32, _ width: Int32, _ height: Int32)
@@ -54,6 +55,8 @@ extension MaybeMore {
     var playField: SIMD4<Float> { .zero }
     /// Four more numbers for the final picture's shader.
     var twist: SIMD4<Float> { .zero }
+    /// Sprites drawn over the lettering, in games whose lettering goes on the finished picture (`onTop` in look.js).
+    var hudSprites: [SpriteInstance] { [] }
     /// A whole screen of pixels the game has drawn itself, shown instead of the backdrop and the world.
     var screen: (pixels: [UInt8], width: Int, height: Int)? { nil }
 }
@@ -104,12 +107,15 @@ final class Renderer {
         let nw = min(frame.world.count, maxInstances)
         let nh = min(frame.hud.count, maxInstances - nw)
         let no = min(frame.overlay.count, maxInstances - nw - nh)
+        let more = frame.hudSprites, nm = min(more.count, maxInstances - nw - nh - no)
         frame.world.withUnsafeBytes { w in
             frame.hud.withUnsafeBytes { h in
                 frame.overlay.withUnsafeBytes { o in
-                    uniforms.withUnsafeBytes { u in
-                        js_draw(wasmAddress(w.baseAddress), Int32(nw), wasmAddress(h.baseAddress), Int32(nh),
-                                wasmAddress(o.baseAddress), Int32(no), wasmAddress(u.baseAddress))
+                    more.withUnsafeBytes { m in
+                        uniforms.withUnsafeBytes { u in
+                            js_draw(wasmAddress(w.baseAddress), Int32(nw), wasmAddress(h.baseAddress), Int32(nh),
+                                    wasmAddress(o.baseAddress), Int32(no), wasmAddress(m.baseAddress), Int32(nm), wasmAddress(u.baseAddress))
+                        }
                     }
                 }
             }

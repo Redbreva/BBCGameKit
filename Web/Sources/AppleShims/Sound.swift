@@ -29,6 +29,9 @@ public final class AVAudioSourceNode: AVAudioNode {
         super.init()
         WebAudio.source = self
     }
+    public convenience init(renderBlock: @escaping Block) {
+        self.init(format: AVAudioFormat(standardFormatWithSampleRate: 0, channels: 2)!, renderBlock: renderBlock)
+    }
 }
 
 public final class AVAudioUnitReverb: AVAudioNode {

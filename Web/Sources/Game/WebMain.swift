@@ -110,10 +110,11 @@ public func gameCommand(_ character: Int32) -> Int32 {
 public func gameTyping() -> Int32 { game.isTyping ? 12 : Int32(game.numberKeysInPlay) }
 
 @_expose(wasm, "game_modifiers") @_cdecl("game_modifiers")
-public func gameModifiers(_ shift: Int32, _ control: Int32) {
+public func gameModifiers(_ shift: Int32, _ control: Int32, _ capsLock: Int32) {
     var f: NSEvent.ModifierFlags = []
     if shift != 0 { f.insert(.shift) }
     if control != 0 { f.insert(.control) }
+    if capsLock != 0 { f.insert(.capsLock) }
     game.input.flagsChanged(f)
 }
 
@@ -141,10 +142,10 @@ public func audioRender(_ frames: Int32) -> Int32 { wasmAddress(WebAudio.render(
 
 // MARK: For the tests. Each game answers these in its own Join.swift.
 
-/// 0 score, 1 lives, 2 wave, 3 enemies, 4 stage of the game (0 title, 1 playing, 2 initials, 3 over), 5 display, 6 paused, 7 player x.
+/// 0 score, 1 lives, 2 wave, 3 enemies, 4 stage of the game (0 title, 1 playing, 2 initials, 3 over), 5 display (0 Hi-Res, 2 BBC), 6 paused, 7 player x.
 @_expose(wasm, "test_state") @_cdecl("test_state")
 public func testState(_ which: Int32) -> Double {
-    which == 5 ? Double(game.scene.displayMode.rawValue) : game.testState(which)
+    which == 5 ? game.scene.displayMode == .modern ? 0 : 2 : game.testState(which)
 }
 
 /// A help or a hindrance for a test, whatever the game has.

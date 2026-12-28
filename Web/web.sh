@@ -54,8 +54,8 @@ for f in GameScene Effects Batch Input Audio; do web "$FROM/$f.swift" > "$APP/$f
 for f in ${USES:-}; do web "$FROM/$f.swift" | sed -E 's/"[A-Za-z0-9+\/=]{200,}"/""/' > "$APP/$f.swift"; done
 # The parts of three more files that are not tied to Metal or Core Graphics.
 web "$FROM/Renderer.swift" | sed '/^final class Renderer/,$d' > "$APP/FrameData.swift"
-web "$FROM/Atlas.swift" | sed -E '/^\/\/\/ (Builds the single|Dual-layer 4096x4096) texture atlas/,$d' > "$APP/AtlasTypes.swift"
-{ echo 'import AppleShims'; web "$FROM/Art.swift" | sed -n '/^struct SplitMix/,/^}/p'; } > "$APP/SplitMix.swift"
+web "$FROM/Atlas.swift" | sed -E -e '/^(\/\/\/ (Builds the single|Dual-layer 4096x4096) texture atlas|final class Atlas )/,$d' -e '/^    var ctFont: CTFont/,/^    }/d' > "$APP/AtlasTypes.swift"
+[[ ! -f "$FROM/Art.swift" ]] || { echo 'import AppleShims'; web "$FROM/Art.swift" | sed -n '/^struct SplitMix/,/^}/p'; } > "$APP/SplitMix.swift"
 if grep -rnE '<< *(3[2-9]|[45][0-9]|6[0-3])' "$TO"; then echo "A shift above needs more than 32 bits" >&2; exit 1; fi
 
 cp "$KIT_WEB"/Sources/AppleShims/*.swift "$TO/AppleShims/"
@@ -65,15 +65,23 @@ sed "s/GAME/$MODULE/g" "$KIT_WEB/Package.swift.in" > "$NEW/package/Package.swift
 rsync -rc --delete "$NEW/package/" "$BUILD/package/"
 
 # ---- Artwork: drawn once on this Mac by the game's own code.
-cp "$KIT_WEB/Sources/Exporter/main.swift" "$FROM/Atlas.swift" "$NEW/exporter/Sources/Exporter/"
+cp "$KIT_WEB/Sources/Exporter/main.swift" "$NEW/exporter/Sources/Exporter/"
+sed -E 's/^    private(\(set\))? (var|let) /    \2 /' "$FROM/Atlas.swift" > "$NEW/exporter/Sources/Exporter/Atlas.swift"    # so that the exporter can read it
 for f in $ART; do cp "$FROM/$f.swift" "$NEW/exporter/Sources/Exporter/"; done
 [[ ! -f "$WEB/Export.swift" ]] || cp "$WEB/Export.swift" "$NEW/exporter/Sources/Exporter/"
-PARTS='[.executableTarget(name: "Exporter")]'
-if grep -q '^import BBCFrame$' "$NEW"/exporter/Sources/Exporter/*.swift; then     # its lettering is drawn by BBCGameKit
-  cp -R "$KIT/Sources/BBCFrame" "$NEW/exporter/Sources/"
-  chmod -R u+w "$NEW/exporter/Sources/BBCFrame"
-  PARTS='[.target(name: "BBCFrame"), .executableTarget(name: "Exporter", dependencies: ["BBCFrame"])]'
-fi
+PARTS='' NEEDS=''
+# The artwork may use the game's own data (its Core), which may keep high scores, and lettering drawn by BBCGameKit.
+for m in "${MODULE}Core" BBCHighScores BBCFrame; do
+  grep -rq "^import $m$" "$NEW/exporter/Sources" || continue
+  [[ $m == *Core ]] && from="$GAME/Sources/$m" || from="$KIT/Sources/$m"
+  cp -R "$from" "$NEW/exporter/Sources/$m"
+  chmod -R u+w "$NEW/exporter/Sources/$m"
+  needs=''
+  [[ $m == *Core ]] && grep -rq '^import BBCHighScores$' "$from" && needs='"BBCHighScores"'
+  PARTS+=".target(name: \"$m\", dependencies: [$needs]), "
+  NEEDS+="\"$m\", "
+done
+PARTS="[$PARTS.executableTarget(name: \"Exporter\", dependencies: [${NEEDS%, }])]"
 echo "// swift-tools-version: 5.10
 import PackageDescription
 let package = Package(name: \"Exporter\", platforms: [.macOS(.v14)], targets: $PARTS)" > "$NEW/exporter/Package.swift"
@@ -100,7 +108,9 @@ gzip -9 -n -c "$BUILD/$ID.opt.wasm" > "$SITE/$ID.bin"
 # ---- The page. ?v=BUILD becomes a mark made from the contents, so browsers fetch new files after a change and keep old ones.
 V=$(cat "$KIT_WEB"/page/* "$WEB/look.js" "${LAYERS[@]}" "$SITE/atlas.txt" "$SITE/$ID.bin" | shasum | cut -c1-10)
 for f in "$KIT_WEB"/page/{game,render,speaker}.js "$WEB/look.js"; do sed "s/?v=BUILD/?v=$V/g" "$f" > "$SITE/${f:t}"; done
-sed -e "s/?v=BUILD/?v=$V/g" -e "s/GAME_ID/$ID/g" -e "s/GAME/$NAME/g" "$KIT_WEB/page/index.html" > "$SITE/index.html"
+grep -q 'contains(\.control)' "$FROM/Input.swift" && ctrl=' data-ctrl' || ctrl=''       # whether Ctrl is a key in this game
+sed -e "s/?v=BUILD/?v=$V/g" -e "s/CTRL_KEY/$ctrl/" -e "s/GAME_ID/$ID/g" -e "s/GAME/$NAME/g" "$KIT_WEB/page/index.html" > "$SITE/index.html"
 cp "$KIT_WEB/page/htaccess" "$SITE/.htaccess"
+for f in ${NOTICES:-}; do cp "$GAME/$f" "$SITE/$f.txt"; done        # licences that must go with the game
 echo "Build $V"
 ls -lA "$SITE"

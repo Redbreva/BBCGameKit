@@ -25,7 +25,7 @@ const env = {
   js_loaded: p => bytes(p, loaded.length).set(loaded),
   js_rumble: (strong, weak, ms) => currentPad()?.vibrationActuator
     ?.playEffect?.('dual-rumble', { duration: ms, strongMagnitude: strong, weakMagnitude: weak })?.catch(() => {}),
-  js_draw: (w, wn, h, hn, o, on, u) => renderer.draw(memory.buffer, [[w, wn], [h, hn], [o, on]], u),
+  js_draw: (w, wn, h, hn, o, on, s, sn, u) => renderer.draw(memory.buffer, [[w, wn], [h, hn], [o, on], [s, sn]], u),
   js_field: (p, w, h) => renderer.setField(new Float32Array(memory.buffer, p, w * h * 4), w, h),
   js_screen: (p, w, h) => renderer.setScreen(bytes(p, w * h * 4), w, h),
   js_fullscreen: () => {
@@ -67,7 +67,7 @@ const wasi = {
 // The browser's key names to Mac key codes, which the game uses.
 const KEYS = {
   ArrowLeft: 123, ArrowRight: 124, ArrowDown: 125, ArrowUp: 126, Space: 49, Enter: 36, NumpadEnter: 76, Escape: 53,
-  Backspace: 51, Tab: 48, Slash: 44, BracketLeft: 33, BracketRight: 30,
+  Backspace: 51, Tab: 48, Slash: 44, Period: 47, Comma: 43, Semicolon: 41, Quote: 39, Backslash: 42, BracketLeft: 33, BracketRight: 30,
   KeyA: 0, KeyS: 1, KeyD: 2, KeyF: 3, KeyH: 4, KeyG: 5, KeyZ: 6, KeyX: 7, KeyC: 8, KeyV: 9, KeyB: 11, KeyQ: 12, KeyW: 13,
   KeyE: 14, KeyR: 15, KeyY: 16, KeyT: 17, KeyO: 31, KeyU: 32, KeyI: 34, KeyP: 35, KeyL: 37, KeyJ: 38, KeyK: 40, KeyN: 45, KeyM: 46,
   F1: 122, F2: 120, F3: 99, F4: 118, F5: 96, F6: 97, F7: 98, F8: 100, F9: 101, F10: 109, F11: 103, F12: 111,
@@ -76,23 +76,27 @@ const KEYS = {
 const NUMBERS = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0', 'Minus', 'Equal'];
 const NUMBER_CODES = [18, 19, 20, 21, 23, 22, 26, 28, 25, 29, 27, 24];   // what they are on a Mac
 const held = new Map();
+const modifiers = e => game.game_modifiers(e.shiftKey, e.ctrlKey, e.getModifierState('CapsLock'));
+
+// Ctrl is a key in some games. While one of those is being played, Ctrl with a letter belongs to the game and not the browser.
+const ctrlPlays = () => 'ctrl' in document.body.dataset && game.test_state(4) === 1 && game.test_state(6) !== 1;
 
 function keyDown(e) {
   if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.length === 1 && game.game_command(e.key.toLowerCase().codePointAt(0))) { e.preventDefault(); return; }
   if (e.metaKey || e.altKey) return;
   wakeSound();
-  game.game_modifiers(e.shiftKey, e.ctrlKey);
+  modifiers(e);
   const n = NUMBERS.indexOf(e.code);
   let code = KEYS[e.code];
   if (n >= 0) code = n < game.game_typing() ? NUMBER_CODES[n] : KEYS['F' + (n + 1)];
-  if (code === undefined || (e.ctrlKey && e.key.length === 1)) return;
+  if (code === undefined || (e.ctrlKey && e.key.length === 1 && !ctrlPlays())) return;
   e.preventDefault();
   if (e.repeat) { if (held.has(e.code)) game.game_key(held.get(e.code), 2, 0); return; }
   held.set(e.code, code);
   game.game_key(code, 1, [...e.key].length === 1 ? e.key.codePointAt(0) : 0);
 }
 function keyUp(e) {
-  game.game_modifiers(e.shiftKey, e.ctrlKey);
+  modifiers(e);
   if (held.has(e.code)) game.game_key(held.get(e.code), 0, 0);
   held.delete(e.code);
   if (e.key === 'Meta') { for (const c of held.values()) game.game_key(c, 0, 0); held.clear(); }   // Macs drop key-ups while Command is held
@@ -129,7 +133,7 @@ function readPad() {
 
 // ---------------------------------------------------------------- sound
 
-const RATE = 48000, CHUNK = 480, AHEAD = 0.05;   // keep 50 ms ready
+const RATE = look.rate ?? 48000, CHUNK = 480, AHEAD = 0.05;   // keep 50 ms ready
 let sound = null, speaker = null, sentUntil = 0;
 
 function wakeSound() {
@@ -138,7 +142,10 @@ function wakeSound() {
   sound.audioWorklet.addModule('speaker.js?v=BUILD').then(() => {
     speaker = new AudioWorkletNode(sound, 'speaker', { numberOfInputs: 0, outputChannelCount: [2] });
     speaker.port.onmessage = e => { stats.soundMissed = e.data; };
-    if (look.room === 0) { speaker.connect(sound.destination); return; }      // the game makes its own echo
+    if (look.room === 0) {            // the game makes its own echo
+      speaker.connect(new GainNode(sound, { gain: look.volume ?? 1 })).connect(sound.destination);
+      return;
+    }
     // Most of the Mac games add 16% of a "medium hall"; this is a similar hall, made from fading noise. A look.js can ask for
     // a smaller room, by how many seconds it takes to fade.
     const long = look.room ?? 1.6, hall = sound.createBuffer(2, RATE * long, RATE);

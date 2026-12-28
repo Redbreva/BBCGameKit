@@ -208,8 +208,9 @@ export function makeRenderer(canvas, art) {
     if (sharp && aniso) gl.samplerParameterf(s, aniso.TEXTURE_MAX_ANISOTROPY_EXT, 4);
     return s;
   }
-  const linear = sampler(gl.LINEAR, gl.LINEAR), nearest = sampler(gl.NEAREST, gl.NEAREST),
-    mip = sampler(gl.LINEAR_MIPMAP_LINEAR, gl.LINEAR, !look.softened), around = sampler(gl.LINEAR, gl.LINEAR);
+  const linear = sampler(gl.LINEAR, gl.LINEAR);
+  const nearest = sampler(gl.NEAREST, gl.NEAREST),
+    mip = look.plain ? linear : sampler(gl.LINEAR_MIPMAP_LINEAR, gl.LINEAR, !look.softened), around = sampler(gl.LINEAR, gl.LINEAR);
   gl.samplerParameteri(around, gl.TEXTURE_WRAP_S, gl.REPEAT);
 
   const artTex = gl.createTexture();
@@ -265,7 +266,7 @@ export function makeRenderer(canvas, art) {
       if (targets) [targets.scene, ...targets.bloom].forEach(drop);
       const bloom = [];
       let bw = w >> 1, bh = h >> 1;
-      for (let i = 0; i < 6; i++) {
+      for (let i = 0; i < (look.bloom.levels ?? 6); i++) {
         bloom.push(target(Math.max(1, bw), Math.max(1, bh), gl.RGBA16F));
         bw = Math.max(1, bw >> 1);
         bh = Math.max(1, bh >> 1);
@@ -345,7 +346,9 @@ export function makeRenderer(canvas, art) {
       sprites(first[0], lists[0][1], u.subarray(0, 4), mode === 0 || look.smooth ? mip : nearest, look.lit && u.subarray(36));
       gl.disable(gl.SCISSOR_TEST);
     }
+    if (look.onTop) glow();           // the lettering goes on the finished picture, after the glow
     if (u[33] > 0) {
+      gl.viewport(0, 0, pw, ph);
       if (spare?.w !== pw || spare.h !== ph) { if (spare) drop(spare); spare = target(pw, ph, gl.RGBA16F); }
       for (const [to, from, x, y] of [[spare, scene, 1, 0], [scene, spare, 0, 1]]) {
         gl.bindFramebuffer(gl.FRAMEBUFFER, to.fbo);
@@ -355,7 +358,10 @@ export function makeRenderer(canvas, art) {
         whole();
       }
     }
-    sprites(first[1], lists[1][1], u.subarray(4, 8), mode !== 0 && look.sharp ? nearest : mip);
+    if (!look.onTop) {
+      sprites(first[1], lists[1][1], u.subarray(4, 8), mode !== 0 && look.sharp ? nearest : mip);
+      glow();
+    }
 
     function pass(to, from, p, a, b) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, to.fbo);
@@ -365,7 +371,8 @@ export function makeRenderer(canvas, art) {
       gl.uniform4f(p.at('p'), a, b, 1 / from.w, 1 / from.h);
       whole();
     }
-    if (u[17] > 0) {                  // the BBC picture has no glow, so skip the work
+    function glow() {
+      if (!(u[17] > 0)) return;       // the BBC picture has none, so skip the work
       pass(bloom[0], scene, prefilter, look.bloom.threshold, look.bloom.knee);
       for (let i = 1; i < bloom.length; i++) pass(bloom[i], bloom[i - 1], down, 0, 0);
       gl.enable(gl.BLEND);
@@ -388,6 +395,10 @@ export function makeRenderer(canvas, art) {
     gl.uniform4fv(composite.at('playField'), u.subarray(24, 28));
     gl.uniform4fv(composite.at('twist'), u.subarray(28, 32));
     whole();
+    if (look.onTop) {
+      sprites(first[1], lists[1][1], u.subarray(4, 8), mip);
+      sprites(first[3], lists[3][1], u.subarray(4, 8), mode === 0 ? mip : nearest);
+    }
     gl.viewport(0, 0, W, H);
     sprites(first[2], lists[2][1], u.subarray(8, 12), mip);
 

@@ -1,0 +1,215 @@
+// A stand-in for Metal, for painted games that draw part of their picture in 3D with it, hand it back as a CGImage, and paint that.
+// What a command buffer is told is written down as a list, which the page draws with WebGL (painted/metal.js). The shaders are the
+// game's own, put into WebGL's language by hand in its Web folder (shaders.js), under the same names. Only what the games call is here.
+
+public enum MTLPixelFormat: Int32, Sendable { case rgba8Unorm, rgba8Unorm_srgb, depth32Float }
+public enum MTLCompareFunction: Int32, Sendable { case never, less, equal, lessEqual, greater, notEqual, greaterEqual, always }
+public enum MTLStorageMode: Sendable { case shared, `private`, memoryless }
+public struct MTLResourceOptions: Sendable { public static let storageModeShared = MTLResourceOptions() }
+public enum MTLTextureType: Sendable { case type2D, type2DMultisample }
+public enum MTLLoadAction: Sendable { case dontCare, load, clear }
+public enum MTLStoreAction: Sendable { case dontCare, store, multisampleResolve }
+public enum MTLPrimitiveType: Sendable { case triangle }
+public enum MTLIndexType: Sendable { case uint32 }
+public enum MTLDepthClipMode: Sendable { case clip, clamp }
+public enum MTLCommandBufferStatus: Sendable { case notEnqueued, completed }
+public struct MTLOrigin: Sendable { public init() {} }
+public struct MTLSize: Sendable { public init(width: Int, height: Int, depth: Int) {} }
+public struct MTLTextureUsage: OptionSet, Sendable {
+    public let rawValue: Int
+    public init(rawValue: Int) { self.rawValue = rawValue }
+    public static let shaderRead = MTLTextureUsage(rawValue: 1), renderTarget = MTLTextureUsage(rawValue: 4)
+}
+
+private func bits(_ v: Float) -> Int32 { Int32(bitPattern: v.bitPattern) }
+
+// MARK: Things made once
+
+/// Memory the page copies the first time it is used. One made with no contents is only ever given a picture, which stays on the page.
+public final class MTLBuffer: Held {
+    public let length: Int
+    private let memory: UnsafeMutableRawPointer
+    init(_ bytes: UnsafeRawPointer?, _ n: Int) {
+        length = n
+        memory = UnsafeMutableRawPointer.allocate(byteCount: bytes == nil ? 1 : max(n, 1), alignment: 16)
+        if let bytes { memory.copyMemory(from: bytes, byteCount: n) }
+    }
+    deinit { memory.deallocate(); pictures[memory] = nil }
+    public func contents() -> UnsafeMutableRawPointer { memory }
+    var list: [Int32] { [id, wasmAddress(memory), Int32(length)] }
+}
+/// What has been copied to buffers, by where they are.
+private nonisolated(unsafe) var pictures: [UnsafeMutableRawPointer: Held] = [:]
+
+public final class MTLTextureDescriptor {
+    public var pixelFormat = MTLPixelFormat.rgba8Unorm, width = 1, height = 1, textureType = MTLTextureType.type2D, sampleCount = 1
+    public var usage: MTLTextureUsage = .shaderRead, storageMode = MTLStorageMode.shared
+    public static func texture2DDescriptor(pixelFormat: MTLPixelFormat, width: Int, height: Int, mipmapped: Bool) -> MTLTextureDescriptor {
+        let d = MTLTextureDescriptor()
+        (d.pixelFormat, d.width, d.height) = (pixelFormat, width, height)
+        return d
+    }
+}
+public final class MTLTexture: Held {
+    public let width: Int, height: Int
+    private let format: MTLPixelFormat, samples: Int
+    init(_ d: MTLTextureDescriptor) { width = d.width; height = d.height; format = d.pixelFormat; samples = d.sampleCount }
+    var list: [Int32] { [id, format.rawValue, Int32(width), Int32(height), Int32(samples)] }
+}
+
+public final class MTLDepthStencilDescriptor {
+    public var depthCompareFunction = MTLCompareFunction.always, isDepthWriteEnabled = false
+    public init() {}
+}
+public final class MTLDepthStencilState {
+    let list: [Int32]
+    init(_ d: MTLDepthStencilDescriptor) { list = [d.depthCompareFunction.rawValue, d.isDepthWriteEnabled ? 1 : 0] }
+}
+
+public final class MTLFunction { let name: String; init(_ n: String) { name = n } }
+public final class MTLLibrary { public func makeFunction(name: String) -> MTLFunction? { MTLFunction(name) } }
+/// The games draw on one picture at a time. On the Mac these may be nil, but never are.
+public struct MTLAttachments<A> { let one: A; public subscript(_: Int) -> A! { one } }
+public final class MTLRenderPipelineColorAttachmentDescriptor { public var pixelFormat = MTLPixelFormat.rgba8Unorm }
+public final class MTLRenderPipelineDescriptor {
+    public var vertexFunction: MTLFunction?, fragmentFunction: MTLFunction?, depthAttachmentPixelFormat = MTLPixelFormat.depth32Float, rasterSampleCount = 1
+    public let colorAttachments = MTLAttachments(one: MTLRenderPipelineColorAttachmentDescriptor())
+    public init() {}
+}
+public final class MTLRenderPipelineState: Held {
+    private let name: [Int32]
+    init(_ d: MTLRenderPipelineDescriptor) {
+        name = "\(d.vertexFunction?.name ?? "") \(d.fragmentFunction?.name ?? "")".utf8.map { Int32($0) }
+    }
+    var list: [Int32] { [id, Int32(name.count)] + name }
+}
+
+public func MTLCreateSystemDefaultDevice() -> MTLDevice? {
+    var able: Int32 = 0
+    withUnsafeMutableBytes(of: &able) { js_draw(wasmAddress($0.baseAddress), 1, 0, 0, 0, 0, 0, 0, 3) }
+    return able == 1 ? MTLDevice() : nil
+}
+public final class MTLDevice {
+    public func makeCommandQueue() -> MTLCommandQueue? { MTLCommandQueue() }
+    public func makeBuffer(bytes: UnsafeRawPointer, length: Int) -> MTLBuffer? { MTLBuffer(bytes, length) }
+    public func makeBuffer(length: Int, options: MTLResourceOptions) -> MTLBuffer? { MTLBuffer(nil, length) }
+    public func makeTexture(descriptor d: MTLTextureDescriptor) -> MTLTexture? { MTLTexture(d) }
+    public func makeDepthStencilState(descriptor d: MTLDepthStencilDescriptor) -> MTLDepthStencilState? { MTLDepthStencilState(d) }
+    public func makeLibrary(source: String, options: Int?) throws -> MTLLibrary { MTLLibrary() }
+    public func makeRenderPipelineState(descriptor d: MTLRenderPipelineDescriptor) throws -> MTLRenderPipelineState { MTLRenderPipelineState(d) }
+}
+public final class MTLCommandQueue { public func makeCommandBuffer() -> MTLCommandBuffer? { MTLCommandBuffer() } }
+
+// MARK: Drawing
+
+public final class MTLRenderPassAttachmentDescriptor {
+    public var texture: MTLTexture?, resolveTexture: MTLTexture?, loadAction = MTLLoadAction.dontCare, storeAction = MTLStoreAction.dontCare, clearDepth = 1.0
+}
+public final class MTLRenderPassDescriptor {
+    public let colorAttachments = MTLAttachments(one: MTLRenderPassAttachmentDescriptor()), depthAttachment: MTLRenderPassAttachmentDescriptor! = MTLRenderPassAttachmentDescriptor()
+    public init() {}
+}
+
+public final class MTLCommandBuffer {
+    // The numbers of the commands are those in painted/metal.js.
+    var list: [Int32] = [], kept: [Held] = [], small: [UInt8] = []
+    public private(set) var status = MTLCommandBufferStatus.notEnqueued
+
+    func use(_ t: MTLTexture?) -> [Int32] {
+        guard let t else { return [0, 0, 0, 0, 0] }
+        kept.append(t)
+        return t.list
+    }
+    func use(_ b: MTLBuffer) -> [Int32] { kept.append(b); return b.list }
+
+    public func makeRenderCommandEncoder(descriptor d: MTLRenderPassDescriptor) -> MTLRenderCommandEncoder? {
+        let c = d.colorAttachments[0]!, z = d.depthAttachment!
+        list += [1] + use(c.texture) + use(c.resolveTexture) + use(z.texture)
+        list += [c.loadAction == .clear ? 1 : 0, z.loadAction == .clear ? 1 : 0, bits(Float(z.clearDepth))]
+        return MTLRenderCommandEncoder(self)
+    }
+    public func makeBlitCommandEncoder() -> MTLBlitCommandEncoder? { MTLBlitCommandEncoder(self) }
+    /// The page draws it when it next draws anything, before whatever is painted with it.
+    public func commit() {
+        let numbers = small.withUnsafeBytes { MTLBuffer($0.baseAddress, $0.count) }
+        CGContext.sheets += [33, Int32(list.count + 3)] + numbers.list + list
+        CGContext.sheetsKept += kept + [numbers]
+        status = .completed
+    }
+    public func waitUntilCompleted() {}
+}
+
+public final class MTLRenderCommandEncoder {
+    private let to: MTLCommandBuffer
+    init(_ b: MTLCommandBuffer) { to = b }
+    public func setRenderPipelineState(_ p: MTLRenderPipelineState) { to.list += [2] + p.list }
+    public func setDepthStencilState(_ s: MTLDepthStencilState?) { to.list += [3] + (s?.list ?? [7, 0]) }
+    /// WebGL cuts off what is nearer or further than a picture's depth, and has no other way. So must the game's scene fit.
+    public func setDepthClipMode(_: MTLDepthClipMode) {}
+    public func setDepthBias(_ b: Float, slopeScale: Float, clamp: Float) { to.list += [4, bits(b), bits(slopeScale), bits(clamp)] }
+    /// A few numbers for the shaders, which go together in one block at the start of the list. Each starts at a multiple of 256 bytes.
+    private func bytes(_ p: UnsafeRawPointer, _ n: Int, _ index: Int) {
+        to.list += [5, Int32(index), Int32(to.small.count), Int32((n + 15) / 16 * 16)]
+        to.small.append(contentsOf: UnsafeRawBufferPointer(start: p, count: n))
+        to.small.append(contentsOf: [UInt8](repeating: 0, count: (256 - n % 256) % 256))
+    }
+    /// The two kinds of shader share what they are given: the games give both the same thing under the same number.
+    public func setVertexBytes(_ p: UnsafeRawPointer, length: Int, index: Int) { bytes(p, length, index) }
+    public func setFragmentBytes(_ p: UnsafeRawPointer, length: Int, index: Int) { bytes(p, length, index) }
+    public func setVertexBuffer(_ b: MTLBuffer, offset: Int, index: Int) { to.list += [6] + to.use(b) + [Int32(offset)] }
+    public func setFragmentBuffer(_ b: MTLBuffer, offset: Int, index: Int) { to.list += [7, Int32(index)] + to.use(b) }
+    public func setFragmentTexture(_ t: MTLTexture?, index: Int) { to.list += [8, Int32(index)] + to.use(t) }
+    public func drawPrimitives(type: MTLPrimitiveType, vertexStart: Int, vertexCount: Int) { to.list += [9, Int32(vertexStart), Int32(vertexCount)] }
+    public func drawIndexedPrimitives(type: MTLPrimitiveType, indexCount: Int, indexType: MTLIndexType, indexBuffer: MTLBuffer, indexBufferOffset: Int,
+                                      instanceCount: Int = 1, baseVertex: Int = 0, baseInstance: Int = 0) {
+        to.list += [10] + to.use(indexBuffer) + [Int32(indexCount), Int32(indexBufferOffset), Int32(baseVertex)]
+    }
+    public func endEncoding() { to.list.append(11) }
+}
+
+public final class MTLBlitCommandEncoder {
+    private let to: MTLCommandBuffer
+    init(_ b: MTLCommandBuffer) { to = b }
+    /// The whole of a picture, into a buffer that will become a CGImage.
+    public func copy(from t: MTLTexture, sourceSlice: Int, sourceLevel: Int, sourceOrigin: MTLOrigin, sourceSize: MTLSize, to b: MTLBuffer, destinationOffset: Int,
+                     destinationBytesPerRow: Int, destinationBytesPerImage: Int) {
+        let p = Held()
+        pictures[b.contents()] = p
+        to.kept.append(p)
+        to.list += [12, p.id] + to.use(t)
+    }
+    public func endEncoding() {}
+}
+
+extension CGDataProvider {
+    /// Keeps hold of a picture until nothing uses it, then lets the game have its buffer back.
+    private final class Lent: Held {
+        let of: Held, done: () -> Void
+        init(_ h: Held, _ d: @escaping () -> Void) { of = h; done = d }
+        deinit { done() }
+    }
+    public convenience init?(dataInfo: UnsafeMutableRawPointer?, data: UnsafeRawPointer, size: Int,
+                             releaseData: @escaping (UnsafeMutableRawPointer?, UnsafeRawPointer, Int) -> Void) {
+        guard let p = pictures[UnsafeMutableRawPointer(mutating: data)] else { return nil }
+        self.init(p.id, heldBy: Lent(p) { releaseData(dataInfo, data, size) })
+    }
+}
+
+/// What went wrong, after the words rather than among them.
+public func NSLog(_ s: String, _ what: Any) { NSLog("\(s) \(what)") }
+
+// MARK: simd
+
+public func simd_normalize(_ v: SIMD3<Float>) -> SIMD3<Float> { v / simd_length(v) }
+public func simd_dot(_ a: SIMD3<Float>, _ b: SIMD3<Float>) -> Float { a.x * b.x + a.y * b.y + a.z * b.z }
+public func simd_cross(_ a: SIMD3<Float>, _ b: SIMD3<Float>) -> SIMD3<Float> {
+    SIMD3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x)
+}
+public struct simd_float4x4 {
+    public var columns = (SIMD4<Float>(), SIMD4<Float>(), SIMD4<Float>(), SIMD4<Float>())
+    public init() {}
+    public init(rows r: [SIMD4<Float>]) {
+        func column(_ i: Int) -> SIMD4<Float> { SIMD4(r[0][i], r[1][i], r[2][i], r[3][i]) }
+        columns = (column(0), column(1), column(2), column(3))
+    }
+}

@@ -125,11 +125,14 @@ public struct CGBitmapInfo: Sendable {
 public enum CGColorRenderingIntent { case defaultIntent }
 public final class CGDataProvider {
     let data: Bytes
-    public init?(data: CFData) { self.data = data }
+    /// A picture the page already has, for one that came from Metal: its number, and what keeps it.
+    let held: (id: Int32, by: Held)?
+    public init?(data: CFData) { self.data = data; held = nil }
+    init(_ id: Int32, heldBy h: Held) { data = Bytes(); held = (id, h) }
 }
 
 /// Something the page keeps for the game, and forgets when it goes.
-class Held {
+public class Held {
     let id: Int32
     nonisolated(unsafe) static var next: Int32 = 1
     nonisolated(unsafe) static var gone: [Int32] = []
@@ -204,6 +207,10 @@ public final class CGImage {
     public convenience init?(width w: Int, height h: Int, bitsPerComponent: Int, bitsPerPixel: Int, bytesPerRow: Int, space: CGColorSpace,
                              bitmapInfo: CGBitmapInfo, provider: CGDataProvider, decode: UnsafePointer<CGFloat>?, shouldInterpolate: Bool,
                              intent: CGColorRenderingIntent) {
+        if let p = provider.held {
+            self.init(p.by, id: p.id, whole: (w, h), width: w, height: h)
+            return
+        }
         guard bitsPerPixel == 32, bytesPerRow == w * 4, provider.data.count >= w * h * 4 else { return nil }
         let p = Pixels.of(provider.data.bytes, w, h, bitmapInfo)
         self.init(p, id: p.id, at: wasmAddress(p.at), whole: (w, h), width: w, height: h)
@@ -255,6 +262,7 @@ public enum CGLineCap: Int32, Sendable { case butt, round, square }
 public enum CGLineJoin: Int32, Sendable { case miter, round, bevel }
 public enum CGInterpolationQuality: Int32, Sendable { case none, low, medium, high, `default` }
 public enum CGBlendMode: Sendable { case normal, copy }
+public enum CGPathDrawingMode: Sendable { case fill, stroke, fillStroke }
 
 public final class CGContext {
     /// There are three kinds. The page's own; a sheet of its own size, which becomes a picture; and the game's own memory, which can only
@@ -266,8 +274,8 @@ public final class CGContext {
     private var list: [Int32] = []
     /// Pictures drawn, kept until the page has seen them.
     private var kept: [Held] = []
-    /// Sheets finished since the page last drew, which it draws first.
-    private nonisolated(unsafe) static var sheets: [Int32] = [], sheetsKept: [Held] = []
+    /// Sheets finished since the page last drew, which it draws first, and what Metal has drawn, in turn.
+    nonisolated(unsafe) static var sheets: [Int32] = [], sheetsKept: [Held] = []
 
     /// Set by the game around each picture it draws, inside saveGState and restoreGState.
     public var interpolationQuality: CGInterpolationQuality = .default { didSet { put(10, interpolationQuality.rawValue) } }
@@ -331,6 +339,7 @@ public final class CGContext {
     public func translateBy(x: CGFloat, y: CGFloat) { put(3, x, y); ctm = ctm.translated(x, y) }
     public func scaleBy(x: CGFloat, y: CGFloat) { put(4, x, y); ctm = ctm.scaled(x, y) }
     public func rotate(by r: CGFloat) { put(5, r); ctm = ctm.rotated(r) }
+    public var userSpaceToDeviceSpaceTransform: CGAffineTransform { ctm }
     public func convertToDeviceSpace(_ p: CGPoint) -> CGPoint { ctm.applied(p) }
     public func convertToDeviceSpace(_ s: CGSize) -> CGSize { CGSize(width: ctm.a * s.width + ctm.c * s.height, height: ctm.b * s.width + ctm.d * s.height) }
     public func convertToDeviceSpace(_ r: CGRect) -> CGRect {
@@ -360,6 +369,7 @@ public final class CGContext {
     public func addPath(_ p: CGPath) { list += p.list }
     public func fillPath() { list.append(18) }
     public func strokePath() { list.append(19) }
+    public func drawPath(using m: CGPathDrawingMode) { list.append(m == .fill ? 18 : m == .stroke ? 19 : 34) }
     public func fill(_ r: CGRect) { put(21, r.minX, r.minY, r.width, r.height) }
     public func stroke(_ r: CGRect) { beginPath(); addRect(r); strokePath() }
     public func fillEllipse(in r: CGRect) { beginPath(); addEllipse(in: r); fillPath() }

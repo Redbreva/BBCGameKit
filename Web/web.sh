@@ -74,6 +74,7 @@ if grep -rnE '<< *(3[2-9]|[45][0-9]|6[0-3])' "$TO"; then echo "A shift above nee
 cp "$KIT_WEB"/Sources/AppleShims/*.swift "$TO/AppleShims/"
 if [[ "${KIND:-}" == painted ]]; then
   cp "$KIT_WEB"/Sources/Painted/Shims/*.swift "$TO/AppleShims/"
+  [[ ! -f "$WEB/shaders.js" ]] || cp "$KIT_WEB"/Sources/Painted/Metal/*.swift "$TO/AppleShims/"          # for one that also draws in 3D
   cp "$KIT_WEB"/Sources/Painted/Game/*.swift "${JOIN:-$WEB/Join.swift}" "$APP/"
 else
   cp "$KIT_WEB"/Sources/Game/*.swift "$WEB/Join.swift" "$APP/"
@@ -153,8 +154,10 @@ gzip -9 -n -c "$BUILD/$ID.opt.wasm" > "$SITE/$ID.bin"
 # ---- The page. ?v=BUILD becomes a mark made from the contents, so browsers fetch new files after a change and keep old ones.
 RENDER=("$KIT_WEB/page/render.js")
 [[ "${KIND:-}" != painted ]] || RENDER+=("$KIT_WEB/painted/render.js")          # instead of that one
-V=$(cat "$KIT_WEB"/page/* "${RENDER[@]:1}" "$WEB/look.js" "${LAYERS[@]}" "$SITE/atlas.txt" "$SITE/$ID.bin" | shasum | cut -c1-10)
-for f in "$KIT_WEB"/page/{game,speaker}.js "${RENDER[-1]}" "$WEB/look.js"; do sed -e "s/?v=BUILD/?v=$V/g" -e "s/HAS_PICTURES/$PICTURED/" "$f" > "$SITE/${f:t}"; done
+SCENES=() HAS_SCENES=false
+[[ ! -f "$WEB/shaders.js" ]] || SCENES=("$KIT_WEB/painted/metal.js" "$WEB/shaders.js") HAS_SCENES=true
+V=$(cat "$KIT_WEB"/page/* "${RENDER[@]:1}" "${SCENES[@]}" "$WEB/look.js" "${LAYERS[@]}" "$SITE/atlas.txt" "$SITE/$ID.bin" | shasum | cut -c1-10)
+for f in "$KIT_WEB"/page/{game,speaker}.js "${RENDER[-1]}" "${SCENES[@]}" "$WEB/look.js"; do sed -e "s/?v=BUILD/?v=$V/g" -e "s/HAS_PICTURES/$PICTURED/" -e "s/HAS_SCENES/$HAS_SCENES/" "$f" > "$SITE/${f:t}"; done
 grep -qs 'contains(\.control)' "$FROM/Input.swift" && ctrl=' data-ctrl' || ctrl=''       # whether Ctrl is a key in this game
 sed -e "s/?v=BUILD/?v=$V/g" -e "s/CTRL_KEY/$ctrl/" -e "s/GAME_ID/$ID/g" -e "s/GAME/$NAME/g" "$KIT_WEB/page/index.html" > "$SITE/index.html"
 cp "$KIT_WEB/page/htaccess" "$SITE/.htaccess"

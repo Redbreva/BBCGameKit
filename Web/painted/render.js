@@ -23,6 +23,9 @@ async function unpack(from) {
   }));
 }
 
+// What draws in 3D, for a game that has a shaders.js.
+const scenes = HAS_SCENES ? (await import('./metal.js?v=BUILD')).makeScenes(await import('./shaders.js?v=BUILD')) : null;
+
 export function makeRenderer(canvas, art) {
   let c = canvas.getContext('2d', { alpha: false });
   const pictures = new Map(unpacked.map((p, i) => [FIRST_PICTURE + i, p])), spare = new Map(), fonts = [], words = new Map(), outer = [];
@@ -180,7 +183,7 @@ export function makeRenderer(canvas, art) {
     c.restore();
   }
 
-  // ask: 1 for the block of files, 2 for a picture's pixels, whose number comes next.
+  // ask: 1 for the block of files, 2 for a picture's pixels, whose number comes next, 3 for whether it can draw in 3D.
   function draw(buffer, [[at, count], [number]], ask) {
     if (ask === 1) { new Uint8Array(buffer, at, count).set(files.subarray(0, count)); files = null; return; }
     if (ask === 2) {
@@ -190,6 +193,7 @@ export function makeRenderer(canvas, art) {
       return;
     }
     const whole = new Int32Array(buffer, at, count), v = new Float32Array(buffer, at, count);
+    if (ask === 3) { whole[0] = scenes ? 1 : 0; return; }
     let i = 0;
     const args = { 0: 2, 3: 2, 4: 2, 5: 1, 6: 4, 7: 4, 8: 1, 9: 1, 10: 1, 12: 2, 13: 2, 14: 4, 15: 5, 16: 4, 20: 4, 21: 4, 22: 12, 23: 10, 24: 1, 25: 12,
       26: 4, 27: 3, 28: 8, 29: 6, 31: 1, 32: 1 };
@@ -248,7 +252,7 @@ export function makeRenderer(canvas, art) {
         case 24: {        // finished with: kept for the next of its size
           const p = pictures.get(whole[a]);
           pictures.delete(whole[a]);
-          if (p) keep(p);
+          if (p) keep(p); else scenes?.forget(whole[a]);
           break;
         }
         case 25: {
@@ -274,6 +278,13 @@ export function makeRenderer(canvas, art) {
         case 30: c.clip(); c.beginPath(); break;
         case 31: c.lineJoin = ['miter', 'round', 'bevel'][whole[a]]; break;
         case 32: c.globalAlpha = v[a]; break;
+        case 33: {        // what Metal was asked to draw
+          const end = a + 1 + whole[a];
+          scenes.draw(buffer, whole.subarray(a + 1, end), v.subarray(a + 1, end), reuse, (id, p) => pictures.set(id, p));
+          i = end;
+          break;
+        }
+        case 34: c.fill(); c.stroke(); c.beginPath(); break;
         default: throw new Error('no drawing command ' + op);
       }
     }
@@ -287,5 +298,5 @@ export function makeRenderer(canvas, art) {
     g.game_paste(b.length);
   });
   document.addEventListener('fullscreenchange', () => window.webGame?.game.game_fullscreen(document.fullscreenElement ? 1 : 0));
-  return { draw };
+  return { draw, scenes };
 }

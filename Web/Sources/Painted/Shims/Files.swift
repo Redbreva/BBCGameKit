@@ -67,6 +67,9 @@ public struct Bytes: Sequence {
     public init<S: Sequence>(_ s: S) where S.Element == UInt8 { bytes = [UInt8](s) }
     public init<T>(buffer: UnsafeBufferPointer<T>) { bytes = [UInt8](UnsafeRawBufferPointer(buffer)) }
     public func makeIterator() -> IndexingIterator<[UInt8]> { bytes.makeIterator() }
+    public func prefix(_ n: Int) -> Bytes { Bytes(bytes.prefix(n)) }
+    public static func == (a: Bytes, b: Bytes) -> Bool { a.bytes == b.bytes }
+    public func withUnsafeBytes<R>(_ body: (UnsafeRawBufferPointer) throws -> R) rethrows -> R { try bytes.withUnsafeBytes(body) }
     public enum WritingOptions { case atomic }
     public func write(to u: URL, options: WritingOptions = .atomic) throws {
         var s = String.UnicodeScalarView("\u{1}".unicodeScalars)

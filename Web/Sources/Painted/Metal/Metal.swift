@@ -12,6 +12,9 @@ public enum MTLStoreAction: Sendable { case dontCare, store, multisampleResolve 
 public enum MTLPrimitiveType: Sendable { case triangle }
 public enum MTLIndexType: Sendable { case uint32 }
 public enum MTLDepthClipMode: Sendable { case clip, clamp }
+/// Their numbers are WebGL's.
+public enum MTLBlendFactor: Int32, Sendable { case zero = 0, one = 1, sourceAlpha = 0x302, oneMinusSourceAlpha = 0x303 }
+public enum MTLGPUFamily: Sendable { case apple1 }
 public enum MTLCommandBufferStatus: Sendable { case notEnqueued, completed }
 public struct MTLOrigin: Sendable { public init() {} }
 public struct MTLSize: Sendable { public init(width: Int, height: Int, depth: Int) {} }
@@ -42,7 +45,7 @@ public final class MTLBuffer: Held {
 private nonisolated(unsafe) var pictures: [UnsafeMutableRawPointer: Held] = [:]
 
 public final class MTLTextureDescriptor {
-    public var pixelFormat = MTLPixelFormat.rgba8Unorm, width = 1, height = 1, textureType = MTLTextureType.type2D, sampleCount = 1
+    public var pixelFormat = MTLPixelFormat.rgba8Unorm, width = 1, height = 1, textureType = MTLTextureType.type2D, sampleCount = 1, mipmapLevelCount = 1
     public var usage: MTLTextureUsage = .shaderRead, storageMode = MTLStorageMode.shared
     public static func texture2DDescriptor(pixelFormat: MTLPixelFormat, width: Int, height: Int, mipmapped: Bool) -> MTLTextureDescriptor {
         let d = MTLTextureDescriptor()
@@ -52,9 +55,13 @@ public final class MTLTextureDescriptor {
 }
 public final class MTLTexture: Held {
     public let width: Int, height: Int
-    private let format: MTLPixelFormat, samples: Int
-    init(_ d: MTLTextureDescriptor) { width = d.width; height = d.height; format = d.pixelFormat; samples = d.sampleCount }
-    var list: [Int32] { [id, format.rawValue, Int32(width), Int32(height), Int32(samples)] }
+    private let format: MTLPixelFormat, samples: Int, levels: Int
+    private var picture: Int32 = 0
+    init(_ d: MTLTextureDescriptor) { width = d.width; height = d.height; format = d.pixelFormat; samples = d.sampleCount; levels = d.mipmapLevelCount }
+    /// Fills it with a picture the page has unpacked, and its smaller copies with that made smaller. The game's own way goes through its memory.
+    public func webFill(_ i: CGImage) { picture = i.id }
+    static let none = [Int32](repeating: 0, count: 7)
+    var list: [Int32] { [id, format.rawValue, Int32(width), Int32(height), Int32(samples), picture, Int32(levels)] }
 }
 
 public final class MTLDepthStencilDescriptor {
@@ -70,7 +77,10 @@ public final class MTLFunction { let name: String; init(_ n: String) { name = n 
 public final class MTLLibrary { public func makeFunction(name: String) -> MTLFunction? { MTLFunction(name) } }
 /// The games draw on one picture at a time. On the Mac these may be nil, but never are.
 public struct MTLAttachments<A> { let one: A; public subscript(_: Int) -> A! { one } }
-public final class MTLRenderPipelineColorAttachmentDescriptor { public var pixelFormat = MTLPixelFormat.rgba8Unorm }
+public final class MTLRenderPipelineColorAttachmentDescriptor {
+    public var pixelFormat = MTLPixelFormat.rgba8Unorm, isBlendingEnabled = false, sourceRGBBlendFactor = MTLBlendFactor.one, destinationRGBBlendFactor = MTLBlendFactor.zero
+    public var sourceAlphaBlendFactor = MTLBlendFactor.one, destinationAlphaBlendFactor = MTLBlendFactor.zero
+}
 public final class MTLRenderPipelineDescriptor {
     public var vertexFunction: MTLFunction?, fragmentFunction: MTLFunction?, depthAttachmentPixelFormat = MTLPixelFormat.depth32Float, rasterSampleCount = 1
     public let colorAttachments = MTLAttachments(one: MTLRenderPipelineColorAttachmentDescriptor())
@@ -79,7 +89,8 @@ public final class MTLRenderPipelineDescriptor {
 public final class MTLRenderPipelineState: Held {
     private let name: [Int32]
     init(_ d: MTLRenderPipelineDescriptor) {
-        name = "\(d.vertexFunction?.name ?? "") \(d.fragmentFunction?.name ?? "")".utf8.map { Int32($0) }
+        let c = d.colorAttachments[0]!, blend = [c.sourceRGBBlendFactor, c.destinationRGBBlendFactor, c.sourceAlphaBlendFactor, c.destinationAlphaBlendFactor]
+        name = ("\(d.vertexFunction?.name ?? "") \(d.fragmentFunction?.name ?? "")" + (c.isBlendingEnabled ? blend.map { " \($0.rawValue)" }.joined() : "")).utf8.map { Int32($0) }
     }
     var list: [Int32] { [id, Int32(name.count)] + name }
 }
@@ -90,6 +101,7 @@ public func MTLCreateSystemDefaultDevice() -> MTLDevice? {
     return able == 1 ? MTLDevice() : nil
 }
 public final class MTLDevice {
+    public func supportsFamily(_: MTLGPUFamily) -> Bool { false }
     public func makeCommandQueue() -> MTLCommandQueue? { MTLCommandQueue() }
     public func makeBuffer(bytes: UnsafeRawPointer, length: Int) -> MTLBuffer? { MTLBuffer(bytes, length) }
     public func makeBuffer(length: Int, options: MTLResourceOptions) -> MTLBuffer? { MTLBuffer(nil, length) }
@@ -104,6 +116,8 @@ public final class MTLCommandQueue { public func makeCommandBuffer() -> MTLComma
 
 public final class MTLRenderPassAttachmentDescriptor {
     public var texture: MTLTexture?, resolveTexture: MTLTexture?, loadAction = MTLLoadAction.dontCare, storeAction = MTLStoreAction.dontCare, clearDepth = 1.0
+    /// The page clears to nothing, whatever this says. The games ask for no other.
+    public var clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
 }
 public final class MTLRenderPassDescriptor {
     public let colorAttachments = MTLAttachments(one: MTLRenderPassAttachmentDescriptor()), depthAttachment: MTLRenderPassAttachmentDescriptor! = MTLRenderPassAttachmentDescriptor()
@@ -116,7 +130,7 @@ public final class MTLCommandBuffer {
     public private(set) var status = MTLCommandBufferStatus.notEnqueued
 
     func use(_ t: MTLTexture?) -> [Int32] {
-        guard let t else { return [0, 0, 0, 0, 0] }
+        guard let t else { return MTLTexture.none }
         kept.append(t)
         return t.list
     }
@@ -205,6 +219,16 @@ public func simd_dot(_ a: SIMD3<Float>, _ b: SIMD3<Float>) -> Float { a.x * b.x 
 public func simd_cross(_ a: SIMD3<Float>, _ b: SIMD3<Float>) -> SIMD3<Float> {
     SIMD3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x)
 }
+public func simd_length(_ v: SIMD2<Double>) -> Double { (v.x * v.x + v.y * v.y).squareRoot() }
+public func simd_length(_ v: SIMD3<Double>) -> Double { simd_dot(v, v).squareRoot() }
+public func simd_distance(_ a: SIMD3<Double>, _ b: SIMD3<Double>) -> Double { simd_length(a - b) }
+public func simd_normalize(_ v: SIMD3<Double>) -> SIMD3<Double> { v / simd_length(v) }
+public func simd_dot(_ a: SIMD3<Double>, _ b: SIMD3<Double>) -> Double { a.x * b.x + a.y * b.y + a.z * b.z }
+public func simd_cross(_ a: SIMD3<Double>, _ b: SIMD3<Double>) -> SIMD3<Double> {
+    SIMD3(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x)
+}
+public func simd_min(_ a: SIMD3<Double>, _ b: SIMD3<Double>) -> SIMD3<Double> { SIMD3(min(a.x, b.x), min(a.y, b.y), min(a.z, b.z)) }
+public func simd_max(_ a: SIMD3<Double>, _ b: SIMD3<Double>) -> SIMD3<Double> { SIMD3(max(a.x, b.x), max(a.y, b.y), max(a.z, b.z)) }
 public struct simd_float4x4 {
     public var columns = (SIMD4<Float>(), SIMD4<Float>(), SIMD4<Float>(), SIMD4<Float>())
     public init() {}

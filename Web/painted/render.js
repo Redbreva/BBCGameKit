@@ -132,8 +132,8 @@ export function makeRenderer(canvas, art) {
 
   // A word is made once for each size, colour and part of a pixel it starts at, then drawn on whole pixels so that it stays sharp.
   // It is made smaller here, and not by the browser, so that it is as sharp as can be and the same in all of them.
-  function word(f, n, px, ink, more, fx, codes) {
-    const key = [n, px.toFixed(3), ink, fx, codes.join()].join('|');
+  function word(f, n, px, rgba, more, fx, codes) {
+    const [r, gr, b, a] = rgba.map(v => Math.round(v * 255)), key = [n, px.toFixed(3), r, gr, b, a, fx, codes.join()].join('|');
     let t = words.get(key);
     if (t) return t;
     if (words.size > 1500) words.clear();
@@ -165,18 +165,26 @@ export function makeRenderer(canvas, art) {
         }
       }
     });
-    g.fillStyle = ink;
-    g.fillRect(0, 0, 1, 1);
-    const [r, gr, b, a] = g.getImageData(0, 0, 1, 1).data, d = new ImageData(t.width, t.height);
+    const d = new ImageData(t.width, t.height);
     total.forEach((v, i) => { d.data[i * 4] = r; d.data[i * 4 + 1] = gr; d.data[i * 4 + 2] = b; d.data[i * 4 + 3] = Math.min(255, v) * a / 255; });
     g.putImageData(d, 0, 0);
     words.set(key, t);
     return t;
   }
   function text(n, size, x, y, smooths, [r, g, b, a], codes) {
-    const m = c.getTransform(), f = fonts[n], px = size * m.a;
+    const m = c.getTransform(), f = fonts[n];
+    if (Math.abs(m.b) > 1e-6 || Math.abs(m.c) > 1e-6) {        // turned, so the word is drawn upright and laid at that angle
+      const k = Math.hypot(m.a, m.b), way = Math.sign(m.a * m.d - m.b * m.c), t = word(f, n, size * k, [r, g, b, a], smooths ? thickening(size * k, r, g, b) : 0, 0, codes);
+      c.save();
+      c.setTransform(m.a / k, m.b / k, m.c / k * way, m.d / k * way, m.e + x * m.a + y * m.c, m.f + x * m.b + y * m.d);
+      c.imageSmoothingEnabled = true;
+      c.drawImage(t, -t.pad, -t.up);
+      c.restore();
+      return;
+    }
+    const px = size * m.a;
     const X = Math.round((m.e + x * m.a) * 4) / 4, Y = Math.round(m.f + y * m.d);        // as the Mac does
-    const t = word(f, n, px, colour(r, g, b, a), smooths ? thickening(px, r, g, b) : 0, X - Math.floor(X), codes);
+    const t = word(f, n, px, [r, g, b, a], smooths ? thickening(px, r, g, b) : 0, X - Math.floor(X), codes);
     c.save();
     c.setTransform(1, 0, 0, 1, 0, 0);
     c.drawImage(t, Math.floor(X) - t.pad, Y - t.up);
@@ -196,7 +204,7 @@ export function makeRenderer(canvas, art) {
     if (ask === 3) { whole[0] = scenes ? 1 : 0; return; }
     let i = 0;
     const args = { 0: 2, 3: 2, 4: 2, 5: 1, 6: 4, 7: 4, 8: 1, 9: 1, 10: 1, 12: 2, 13: 2, 14: 4, 15: 5, 16: 4, 20: 4, 21: 4, 22: 12, 23: 10, 24: 1, 25: 12,
-      26: 4, 27: 3, 28: 8, 29: 6, 31: 1, 32: 1 };
+      26: 4, 27: 3, 28: 8, 29: 6, 31: 1, 32: 1, 35: 7, 36: 6 };
     while (i < count) {
       const op = whole[i++], a = i;
       i += args[op] ?? 0;
@@ -280,11 +288,13 @@ export function makeRenderer(canvas, art) {
         case 32: c.globalAlpha = v[a]; break;
         case 33: {        // what Metal was asked to draw
           const end = a + 1 + whole[a];
-          scenes.draw(buffer, whole.subarray(a + 1, end), v.subarray(a + 1, end), reuse, (id, p) => pictures.set(id, p));
+          scenes.draw(buffer, whole.subarray(a + 1, end), v.subarray(a + 1, end), reuse, pictures, (id, p) => pictures.set(id, p));
           i = end;
           break;
         }
         case 34: c.fill(); c.stroke(); c.beginPath(); break;
+        case 35: c.shadowOffsetX = v[a]; c.shadowOffsetY = -v[a + 1]; c.shadowBlur = v[a + 2]; c.shadowColor = colour(v[a + 3], v[a + 4], v[a + 5], v[a + 6]); break;
+        case 36: c.arc(v[a], v[a + 1], v[a + 2], v[a + 3], v[a + 4], whole[a + 5] !== 0); break;
         default: throw new Error('no drawing command ' + op);
       }
     }

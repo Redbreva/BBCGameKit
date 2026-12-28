@@ -3,13 +3,16 @@
 //   vertex: { name: { code, stride, fields: [[size, type, where in the vertex], ...] } }     field i goes to location i
 //   fragment: { name: code }                                                               '' is for drawing only depth
 //   common: what goes at the start of every one
+//   depth: 'nearest is 1', for a game whose depth runs that way, which loses its fineness on the way through WebGL's -1 to 1. Where the
+//     browser can keep to Metal's 0 to 1, METAL_DEPTH is defined, and the shaders are to leave depth as it is.
 // Numbers given to a shader as buffer n are its uniform block Bn, and texture n is its sampler Tn.
 
 export function makeScenes(shaders) {
   const canvas = document.createElement('canvas');
   const gl = canvas.getContext('webgl2', { antialias: false, depth: false, powerPreference: 'high-performance' });
   if (!gl) return null;
-  const clamp = () => gl.getExtension('EXT_polygon_offset_clamp');
+  const clamp = () => gl.getExtension('EXT_polygon_offset_clamp'), range = () => shaders.depth ? gl.getExtension('EXT_clip_control') : null;
+  const start = range() ? '#define METAL_DEPTH\n' : '';
   let buffers, textures, programs, frames, numbers, vertices, present, lost = false;
   function reset() {
     buffers = new Map(); textures = new Map(); programs = new Map(); frames = new Map();
@@ -17,6 +20,8 @@ export function makeScenes(shaders) {
     vertices = gl.createVertexArray();
     present = null;
     clamp();
+    const r = range();
+    r?.clipControlEXT(r.LOWER_LEFT_EXT, r.ZERO_TO_ONE_EXT);
   }
   reset();
   // The browser may take the graphics back, after sleep for example. All this can be made again.
@@ -26,7 +31,7 @@ export function makeScenes(shaders) {
   function program(vertex, fragment) {
     const p = gl.createProgram(), parts = [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]].map(([kind, code]) => {
       const s = gl.createShader(kind);
-      gl.shaderSource(s, '#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2DShadow;\n' + code);
+      gl.shaderSource(s, '#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2DShadow;\n' + start + code);
       gl.compileShader(s);
       gl.attachShader(p, s);
       return s;
@@ -56,7 +61,7 @@ export function makeScenes(shaders) {
     } else gl.bindBuffer(target, b);
     return b;
   }
-  function texture([id, format, w, h, samples]) {
+  function texture([id, format, w, h, samples, picture, levels], pictures) {
     if (!id) return null;
     let t = textures.get(id);
     if (t) return t;
@@ -67,9 +72,15 @@ export function makeScenes(shaders) {
     } else {
       gl.activeTexture(gl.TEXTURE15);
       gl.bindTexture(gl.TEXTURE_2D, t.drawn);
-      gl.texStorage2D(gl.TEXTURE_2D, 1, FORMATS[format][0], w, h);
-      const smooth = format === DEPTH ? gl.LINEAR : gl.NEAREST;
-      for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, smooth], [gl.TEXTURE_MAG_FILTER, smooth], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
+      gl.texStorage2D(gl.TEXTURE_2D, levels, FORMATS[format][0], w, h);
+      if (picture) {
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, pictures.get(picture));
+        gl.generateMipmap(gl.TEXTURE_2D);
+        const finer = gl.getExtension('EXT_texture_filter_anisotropic');
+        if (finer) gl.texParameterf(gl.TEXTURE_2D, finer.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(finer.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
+      }
+      const smooth = format === DEPTH || picture ? gl.LINEAR : gl.NEAREST;
+      for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, levels > 1 ? gl.LINEAR_MIPMAP_LINEAR : smooth], [gl.TEXTURE_MAG_FILTER, smooth], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
       if (format === DEPTH) {        // for shadows: how much of what is asked about is no further than what is there
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL);
@@ -113,6 +124,7 @@ export function makeScenes(shaders) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, t.w, t.h);
     gl.disable(gl.DEPTH_TEST);
+    gl.disable(gl.BLEND);
     gl.bindVertexArray(null);
     gl.useProgram(present);
     gl.activeTexture(gl.TEXTURE0);
@@ -125,10 +137,10 @@ export function makeScenes(shaders) {
     return s;
   }
 
-  // whole and v are the same list, as whole numbers and as fractions. finished(id, w, h, picture) is told of each picture.
-  function draw(memory, whole, v, sheet, finished) {
-    const args = { 1: 18, 3: 2, 4: 3, 5: 3, 6: 4, 7: 4, 8: 6, 9: 2, 10: 6, 11: 0, 12: 6 };
-    const at = n => whole.subarray(n, n + 5);
+  // whole and v are the same list, as whole numbers and as fractions. pictures are the page's own, and finished(id, picture) is told of each made.
+  function draw(memory, whole, v, sheet, pictures, finished) {
+    const args = { 1: 24, 3: 2, 4: 3, 5: 3, 6: 4, 7: 4, 8: 8, 9: 2, 10: 6, 11: 0, 12: 8 };
+    const at = n => whole.subarray(n, n + 7);
     let i = 3, now = null, shader = null, vertexBuffer = null;
     if (lost || gl.isContextLost()) {        // nothing can be drawn, but the game must have its pictures
       while (i < whole.length) {
@@ -150,27 +162,29 @@ export function makeScenes(shaders) {
       i += op === 2 ? 2 + whole[a + 1] : args[op];
       switch (op) {
         case 1: {
-          now = { colour: texture(at(a)), resolve: texture(at(a + 5)), depth: texture(at(a + 10)) };
+          now = { colour: texture(at(a)), resolve: texture(at(a + 7)), depth: texture(at(a + 14)) };
           now.frame = frame(now.colour, now.depth);
           const { w, h } = now.colour ?? now.depth;
           gl.viewport(0, 0, w, h);
           gl.enable(gl.DEPTH_TEST);
           gl.disable(gl.POLYGON_OFFSET_FILL);
+          gl.disable(gl.BLEND);
           gl.depthMask(true);
-          gl.clearDepth(v[a + 17]);
+          gl.clearDepth(v[a + 23]);
           gl.clearColor(0, 0, 0, 0);
-          gl.clear((whole[a + 15] ? gl.COLOR_BUFFER_BIT : 0) | (whole[a + 16] ? gl.DEPTH_BUFFER_BIT : 0));
+          gl.clear((whole[a + 21] ? gl.COLOR_BUFFER_BIT : 0) | (whole[a + 22] ? gl.DEPTH_BUFFER_BIT : 0));
           gl.bindVertexArray(vertices);
           break;
         }
         case 2: {
           shader = programs.get(whole[a]);
           if (!shader) {
-            const [vertex, fragment] = String.fromCharCode(...whole.subarray(a + 2, i)).split(' '), about = shaders.vertex[vertex];
-            shader = { about, program: program(shaders.common + about.code, shaders.common + shaders.fragment[fragment]) };
+            const [vertex, fragment, ...blend] = String.fromCharCode(...whole.subarray(a + 2, i)).split(' '), about = shaders.vertex[vertex];
+            shader = { about, blend: blend.map(Number), program: program(shaders.common + about.code, shaders.common + shaders.fragment[fragment]) };
             programs.set(whole[a], shader);
           }
           gl.useProgram(shader.program);
+          if (shader.blend.length) { gl.enable(gl.BLEND); gl.blendFuncSeparate(...shader.blend); } else gl.disable(gl.BLEND);
           for (let n = 0; n < 8; n++) if (n < (shader.about.fields?.length ?? 0)) gl.enableVertexAttribArray(n); else gl.disableVertexAttribArray(n);
           break;
         }
@@ -184,7 +198,7 @@ export function makeScenes(shaders) {
         case 5: gl.bindBufferRange(gl.UNIFORM_BUFFER, whole[a], numbers, whole[a + 1], whole[a + 2]); break;
         case 6: vertexBuffer = buffer(memory, gl.ARRAY_BUFFER, whole.subarray(a, a + 3)); break;
         case 7: gl.bindBufferBase(gl.UNIFORM_BUFFER, whole[a], buffer(memory, gl.UNIFORM_BUFFER, whole.subarray(a + 1, a + 4), 16384)); break;
-        case 8: { const t = texture(at(a + 1)); gl.activeTexture(gl.TEXTURE0 + whole[a]); gl.bindTexture(gl.TEXTURE_2D, t.drawn); break; }
+        case 8: { const t = texture(at(a + 1), pictures); gl.activeTexture(gl.TEXTURE0 + whole[a]); gl.bindTexture(gl.TEXTURE_2D, t.drawn); break; }
         case 9: fields(0); gl.drawArrays(gl.TRIANGLES, whole[a], whole[a + 1]); break;
         case 10:
           fields(whole[a + 5]);

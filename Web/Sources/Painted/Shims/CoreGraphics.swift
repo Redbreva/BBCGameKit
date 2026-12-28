@@ -255,6 +255,7 @@ public final class CGMutablePath: CGPath {
     public override init() { super.init() }
     public func move(to p: CGPoint) { put(12, p.x, p.y) }
     public func addLine(to p: CGPoint) { put(13, p.x, p.y) }
+    public func addLines(between p: [CGPoint]) { for (i, q) in p.enumerated() { if i == 0 { move(to: q) } else { addLine(to: q) } } }
     public func closeSubpath() { list.append(17) }
 }
 
@@ -303,7 +304,8 @@ public final class CGContext {
     private func put(_ command: Int32, _ c: CGColor) { put(command, CGFloat(c.r), CGFloat(c.g), CGFloat(c.b), CGFloat(c.a)) }
 
     /// A new frame, whose points are this many pixels of the canvas.
-    public func begin(scaleX: CGFloat, scaleY: CGFloat) {
+    public func begin(scaleX: CGFloat, scaleY: CGFloat, shadows: CGFloat? = nil) {
+        self.shadows = shadows ?? scaleX
         list.removeAll(keepingCapacity: true)
         kept.removeAll(keepingCapacity: true)
         ctm = CGAffineTransform().scaled(scaleX, scaleY)
@@ -354,6 +356,12 @@ public final class CGContext {
     public func setLineCap(_ c: CGLineCap) { put(9, c.rawValue) }
     public func setLineJoin(_ j: CGLineJoin) { put(31, j.rawValue) }
     public func setAlpha(_ a: CGFloat) { put(32, a) }
+    /// How many of the canvas's dots there are to a point, on the page's own: a shadow is measured in points there, whatever the game has scaled.
+    private var shadows = 1.0
+    /// y goes up.
+    public func setShadow(offset o: CGSize, blur: CGFloat, color c: CGColor) {
+        put(35, o.width * shadows, o.height * shadows, blur * shadows, CGFloat(c.r), CGFloat(c.g), CGFloat(c.b), CGFloat(c.a))
+    }
     /// A sheet starts clear and is only copied to once, so copying is no different.
     public func setBlendMode(_: CGBlendMode) {}
     public func setAllowsFontSmoothing(_ on: Bool) { smooths = on }
@@ -365,6 +373,10 @@ public final class CGContext {
     public func addLine(to p: CGPoint) { put(13, p.x, p.y) }
     public func addRect(_ r: CGRect) { put(14, r.minX, r.minY, r.width, r.height) }
     public func addEllipse(in r: CGRect) { put(16, r.minX, r.minY, r.width, r.height) }
+    public func addArc(center c: CGPoint, radius: CGFloat, startAngle: CGFloat, endAngle: CGFloat, clockwise: Bool) {
+        put(36, c.x, c.y, radius, startAngle, endAngle)
+        list.append(clockwise ? 1 : 0)
+    }
     public func closePath() { list.append(17) }
     public func addPath(_ p: CGPath) { list += p.list }
     public func fillPath() { list.append(18) }

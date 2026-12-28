@@ -128,7 +128,10 @@ The other painted games show the rest:
 - **Sentinel** paints its picture round a 3D scene drawn with Metal. Its renderer is compiled as it is too: `Sources/Painted/Metal` stands in for Metal
   and lists what it is asked to do, and `painted/metal.js` does that with WebGL 2, off the screen, for the 2D canvas to use as a picture. The game's
   shaders have to be written again by hand, in `shaders.js` in its `Web` folder, under the same names. A game with that file gets the stand-in, and
-  the others don't. It covers what Sentinel uses: one kind of drawing buffer, smoothed edges, depth, shadows and textures. It has no blending.
+  the others don't. It covers what Sentinel and Aviator use: one kind of drawing buffer, smoothed edges, depth, shadows, textures and blending.
+- **Aviator** does the same for its bridge, town, hills and trees. Its two large textures go straight from the page to WebGL. Its `shaders.js` has
+  `depth`, as things a long way off need the finest depth there is. Its `Export.swift` lays out the models to pack smaller, and `game.sh` names
+  the sums that need more than 32 bits.
 
 The stand-in covers what these games draw: lines, paths, rectangles, ellipses, gradients, clipping, turned and blurred pictures, and lettering.
 Shuffling an array gives the same order as on the Mac. In `test.mjs` a game can say that it has no title pages, rumble or `F8` for the
@@ -142,9 +145,9 @@ controller, that a controller can't start it (`padStarts`), that it uses the num
   and fill in Monsters, `1` to `6` and `0` choose the planet and its gravity in Thrust,
   and `1` to `4` are Imogen's forms. In Manic Miner all ten are for walking, jumping and the cheat,
   in Starship Command they are for its dampers and options, and in Elite all ten choose its pages and views, as on the Mac.
-  In Sentinel `-` and `=` set the aiming speed, and the digits type secret codes and choose objects in the lab.
+  In Sentinel `-` and `=` set the aiming speed, and the digits type secret codes and choose objects in the lab. In Aviator `=` is right rudder.
 - On Windows and Linux `Ctrl+W` closes the tab, and no page can stop it. In games that use `Ctrl`, don't steer with `W` as well there.
   In those games other letters go to the game while it is being played, even with `Ctrl` held. Everywhere else `Ctrl` with a letter
-  is the browser's, except Imogen's `Ctrl+S` and `Ctrl+L`, and the `Ctrl+P` and `Ctrl+F` of Elite and Sentinel.
+  is the browser's, except Imogen's `Ctrl+S` and `Ctrl+L`, and the `Ctrl+P` and `Ctrl+F` of Elite, Sentinel and Aviator.
 - The reverb is a close imitation of the Mac's.
 - A controller has no battery warning, light bar colours or trigger resistance.

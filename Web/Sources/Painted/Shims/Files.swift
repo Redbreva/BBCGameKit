@@ -53,6 +53,7 @@ extension URL {
 public struct Bytes: Sequence {
     private(set) var bytes: [UInt8]
     public var count: Int { bytes.count }
+    public init() { bytes = [] }
     public init(capacity n: Int) { bytes = []; bytes.reserveCapacity(n) }
     public mutating func append<S: Sequence>(contentsOf s: S) where S.Element == UInt8 { bytes.append(contentsOf: s) }
     /// One of the game's files, or one it has saved, which the browser keeps as text: a mark, then a character for each byte.
@@ -93,7 +94,11 @@ extension FileManager {
     }
     public func fileExists(atPath p: String, isDirectory: UnsafeMutablePointer<ObjCBool>?) -> Bool { fileExists(atPath: p) }
     public func contents(atPath p: String) -> Bytes? { try? Bytes(contentsOf: URL(fileURLWithPath: p)) }
-    public func contentsOfDirectory(atPath: String) throws -> [String] { throw WebFileError() }
+    /// The text files saved in a folder: see String's write.
+    public func contentsOfDirectory(atPath p: String) throws -> [String] {
+        guard let names = WebStore.load(p + "/") else { throw WebFileError() }
+        return names.split(separator: "\n").map(String.init)
+    }
     public func attributesOfItem(atPath p: String) throws -> [FileAttributeKey: Any] { [.size: NSNumber(contents(atPath: p)?.count ?? 0)] }
     public func copyItem(at: URL, to: URL) throws { throw WebFileError() }
     public var currentDirectoryPath: String { "." }
@@ -112,12 +117,23 @@ extension String {
         self.init(decoding: Array(bytes), as: UTF8.self)
     }
     public init?(data: Bytes, encoding: StringEncoding) { self.init(decoding: data.bytes, as: UTF8.self) }
+    /// The browser's storage has no folders, so each keeps a list of what is in it, under its own name and a slash.
+    public func write(to u: URL, atomically: Bool, encoding: StringEncoding) throws {
+        WebStore.save(u.path, self)
+        let folder = u.deletingLastPathComponent().path, names = (try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? []
+        if !names.contains(u.lastPathComponent) { WebStore.save(folder + "/", (names + [u.lastPathComponent]).joined(separator: "\n")) }
+    }
+    public enum CompareOptions { case caseInsensitive }
+    public func range(of s: String, options: CompareOptions) -> Range<String.Index>? { lowercased().firstRange(of: s.lowercased()) }
     public func trimmingCharacters(in set: WebCharacters) -> String {
         var s = Substring(self)
         while let f = s.first, set.characters.contains(f) { s.removeFirst() }
         while let l = s.last, set.characters.contains(l) { s.removeLast() }
         return String(s)
     }
+}
+extension Substring {
+    public func trimmingCharacters(in set: CharacterSet) -> String { String(self).trimmingCharacters(in: set) }
 }
 /// What web.sh makes of CharacterSet(charactersIn:); the CharacterSet in Basics.swift has only two kinds of space.
 public struct WebCharacters { let characters: String; public init(charactersIn c: String) { characters = c } }

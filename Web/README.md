@@ -123,10 +123,13 @@ The other painted games show the rest:
   where the rules, the app and `Join.swift` are, when they are not where the game's name suggests. They fill their Hi-Res picture themselves, a
   dot at a time, so they have `SIMD=yes`, which needs Safari 16.4 or another browser from about 2021 or later.
 
+- **Elite** saves text files, and lists the ones it has saved: the stand-in for `FileManager` keeps a list for each folder. Its `Join.swift` has
+  `command`, for `Cmd` or `Ctrl` with a letter, and its `look.js` listens for two kinds of key that the page doesn't have.
+
 The stand-in covers what these games draw: lines, paths, rectangles, ellipses, gradients, clipping, turned and blurred pictures, and lettering.
 Shuffling an array gives the same order as on the Mac. In `test.mjs` a game can say that it has no title pages, rumble or `F8` for the
 controller, that a controller can't start it (`padStarts`), that it uses the number keys itself (`numberKeys`), which button pauses it
-(`padPause`), and which key carries on (`resume`).
+(`padPause`, or `false` if none does), what pauses it from the keyboard (`pause`), which key carries on (`resume`), and which makes a noise (`noise`).
 
 ## Differences from the Mac
 
@@ -134,9 +137,9 @@ controller, that a controller can't start it (`padStarts`), that it uses the num
   its own use for some keeps them in play: `1`, `2` and `3` fire Missile Command's batteries, `1` and `2` dig
   and fill in Monsters, `1` to `6` and `0` choose the planet and its gravity in Thrust,
   and `1` to `4` are Imogen's forms. In Manic Miner all ten are for walking, jumping and the cheat,
-  and in Starship Command they are for its dampers and options.
+  in Starship Command they are for its dampers and options, and in Elite all ten choose its pages and views, as on the Mac.
 - On Windows and Linux `Ctrl+W` closes the tab, and no page can stop it. In games that use `Ctrl`, don't steer with `W` as well there.
   In those games other letters go to the game while it is being played, even with `Ctrl` held. Everywhere else `Ctrl` with a letter
-  is the browser's, except Imogen's `Ctrl+S` and `Ctrl+L`.
+  is the browser's, except Imogen's `Ctrl+S` and `Ctrl+L`, and Elite's `Ctrl+P` and `Ctrl+F`.
 - The reverb is a close imitation of the Mac's.
 - A controller has no battery warning, light bar colours or trigger resistance.

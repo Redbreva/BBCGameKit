@@ -16,6 +16,8 @@ protocol PaintedGame: AnyObject {
     func modifiers(shift: Bool, control: Bool)
     /// kind: 0 move, 1 down, 2 up, 3 left the page. p is in the view's points, y down.
     func mouse(_ kind: Int32, _ button: Int, _ p: CGPoint)
+    /// A letter with Command or Ctrl. True if the game takes it, and the browser is not to.
+    func command(_ letter: String) -> Bool
     /// The page has lost the keyboard.
     func leave()
     /// The page has gone to full screen, or come back.
@@ -39,6 +41,7 @@ extension PaintedGame {
     func keyDown(_ k: WebKey) { if !k.isARepeat { key(k.keyCode, down: true) } }
     func keyUp(_ k: WebKey) { key(k.keyCode, down: false) }
     func paste(_ s: String) {}
+    func command(_ letter: String) -> Bool { false }
 }
 
 /// Keeps a value the Mac games share between threads. The page has only one. (AppleShims has the kind that keeps nothing.)
@@ -91,9 +94,11 @@ nonisolated(unsafe) var flags = NSEvent.ModifierFlags()
 @_expose(wasm, "game_paste") @_cdecl("game_paste")
 public func gamePaste(_ bytes: Int32) { game.paste(inboxText(bytes)) }
 
-/// A letter with Command or Ctrl: the browser's.
+/// A letter with Command or Ctrl: the browser's, unless the game wants it.
 @_expose(wasm, "game_command") @_cdecl("game_command")
-public func gameCommand(_ character: Int32) -> Int32 { 0 }
+public func gameCommand(_ character: Int32) -> Int32 {
+    UnicodeScalar(UInt32(max(character, 0))).map { game.command(String(Character($0))) } == true ? 1 : 0
+}
 
 @_expose(wasm, "game_typing") @_cdecl("game_typing")
 public func gameTyping() -> Int32 { Int32(game.numberKeysInPlay) }

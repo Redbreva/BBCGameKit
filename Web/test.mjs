@@ -139,8 +139,8 @@ try {
     check(name, (await js(`webGame.game.test_state(${which})`)) < n);
   }
   if (own.steady) await js(own.steady);
-  if (own.numberKeys) await tap('KeyP', 'p'); else await tap('Digit2', '2');
-  check(own.numberKeys ? 'P pauses' : '2 pauses, as F2', (await state()).paused === 1);
+  if (own.pause) await js(own.pause); else if (own.numberKeys) await tap('KeyP', 'p'); else await tap('Digit2', '2');
+  check(own.pause ? 'its own key pauses' : own.numberKeys ? 'P pauses' : '2 pauses, as F2', (await state()).paused === 1);
   await js('window.testHold = true'); await shoot('paused'); await js('window.testHold = false');
   const carryOn = own.resume ?? ['F2', 'F2'];
   if (own.resume) await sleep(2500);         // its page may take a moment to come up, and to go
@@ -159,9 +159,11 @@ try {
   const heard = await js(`(async () => {
     const c = webGame.sound(); if (!c) return null;
     let peak = 0;
-    webGame.game.game_key(49, 1, 32);
-    for (let i = 0; i < 400; i++) { if (i % 40 === 0) { webGame.game.game_key(49, 0, 0); webGame.game.game_key(49, 1, 32); } webGame.step(1 / 100); const p = webGame.game.audio_render(480); const a = new Float32Array(webGame.game.memory.buffer, p, 960); for (const v of a) peak = Math.max(peak, Math.abs(v)); }
-    webGame.game.game_key(49, 0, 0);
+    ${own.loud ?? ''}
+    const [k, ch] = ${JSON.stringify(own.noise ?? [49, 32])};        // the key that makes a noise
+    webGame.game.game_key(k, 1, ch);
+    for (let i = 0; i < 400; i++) { if (i % 40 === 0) { webGame.game.game_key(k, 0, 0); webGame.game.game_key(k, 1, ch); } webGame.step(1 / 100); const p = webGame.game.audio_render(480); const a = new Float32Array(webGame.game.memory.buffer, p, 960); for (const v of a) peak = Math.max(peak, Math.abs(v)); }
+    webGame.game.game_key(k, 0, 0);
     await new Promise(d => setTimeout(d, 500));          // that burst holds up the page's own sound
     const m0 = webGame.stats.soundMissed; await new Promise(d => setTimeout(d, 3000));
     return { state: c.state, rate: c.sampleRate, peak, missed: webGame.stats.soundMissed - m0, delay: Math.round(1000 * (c.baseLatency + (c.outputLatency || 0) + 0.05)) };
@@ -243,12 +245,14 @@ try {
     check('it rumbles', await js('window.rumbles > 0'));
   }
   if (own.steady) await js(own.steady);
-  await press(own.padPause ?? 9);
-  check(own.padPause ? 'its button pauses' : 'Options pauses', (await state()).paused === 1);
-  if (own.padPause) await sleep(2500);       // its page may take a moment to come up
-  await press(own.padResume ?? 9);
-  if (own.padPause) await sleep(2500);
-  check('and carries on', (await state()).paused === 0);
+  if (own.padPause !== false) {              // in games that pause from the controller
+    await press(own.padPause ?? 9);
+    check(own.padPause ? 'its button pauses' : 'Options pauses', (await state()).paused === 1);
+    if (own.padPause) await sleep(2500);     // its page may take a moment to come up
+    await press(own.padResume ?? 9);
+    if (own.padPause) await sleep(2500);
+    check('and carries on', (await state()).paused === 0);
+  }
   await js('navigator.getGamepads = () => []'); await sleep(200);
   check('unplugging it pauses the game', (await state()).paused === 1);
 

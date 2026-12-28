@@ -54,7 +54,8 @@ if [[ "${KIND:-}" == painted ]]; then
 # Foundation's Data is Bytes there, as the Data in AppleShims is only text.
 for f in $APP_FILES; do web "$FROM/$f.swift" > "$APP/${f:t}.swift"; done
 [[ -z "${functions[take]:-}" ]] || take
-sed -i '' -E -e 's/[[:<:]]Data[[:>:]]/Bytes/g' -e 's/CharacterSet\(charactersIn/WebCharacters(charactersIn/g' -e 's/: NSEvent([),])/: WebKey\1/g' "$TO/${MODULE}Core"/*.swift "$APP"/*.swift
+perl -pi -e 's/("(?:[^"\\]|\\.)*")|\bData\b/$1 \/\/ "Bytes"/ge' "$TO/${MODULE}Core"/*.swift "$APP"/*.swift          # but not in what a game says
+sed -i '' -E -e 's/CharacterSet\(charactersIn/WebCharacters(charactersIn/g' -e 's/: NSEvent([),])/: WebKey\1/g' "$TO/${MODULE}Core"/*.swift "$APP"/*.swift
 echo "let gameName = \"$NAME\"" > "$APP/Name.swift"
 # The title pages that BBCFrame draws with Core Graphics, in the releases that have them.
 for f in StripPicture TitlePage; do [[ ! -f "$KIT/Sources/BBCFrame/$f.swift" ]] || web "$KIT/Sources/BBCFrame/$f.swift" > "$TO/BBCFrame/$f.swift"; done

@@ -2,33 +2,109 @@
 // the page draws on a 2D canvas at the end of the frame (painted/render.js). Only what the games call is here.
 
 @_extern(wasm, module: "env", name: "js_draw")
-func js_draw(_ list: Int32, _ count: Int32, _: Int32, _: Int32, _: Int32, _: Int32, _: Int32, _: Int32, _ askForFiles: Int32)
+func js_draw(_ list: Int32, _ count: Int32, _: Int32, _: Int32, _: Int32, _: Int32, _: Int32, _: Int32, _ ask: Int32)
 
-public struct CGAffineTransform {}
+public typealias NSRect = CGRect
+public typealias NSSize = CGSize
+public typealias NSPoint = CGPoint
+public typealias CFArray = [Any]
+public typealias CFDictionary = [String: Any]
+public typealias CFString = String
+public typealias CFURL = URL
+public typealias NSString = String
+
+public struct CGVector: Equatable, Sendable {
+    public var dx: CGFloat, dy: CGFloat
+    public init(dx: CGFloat, dy: CGFloat) { self.dx = dx; self.dy = dy }
+}
+
+extension CGPoint {
+    public init(x: Int, y: Int) { self.init(x: CGFloat(x), y: CGFloat(y)) }
+}
+extension CGRect {
+    public init(x: Int, y: Int, width: Int, height: Int) { self.init(x: CGFloat(x), y: CGFloat(y), width: CGFloat(width), height: CGFloat(height)) }
+    public func insetBy(dx: CGFloat, dy: CGFloat) -> CGRect { CGRect(x: minX + dx, y: minY + dy, width: width - 2 * dx, height: height - 2 * dy) }
+    public func offsetBy(dx: CGFloat, dy: CGFloat) -> CGRect { CGRect(x: minX + dx, y: minY + dy, width: width, height: height) }
+    public func union(_ r: CGRect) -> CGRect {
+        let x = min(minX, r.minX), y = min(minY, r.minY)
+        return CGRect(x: x, y: y, width: max(maxX, r.maxX) - x, height: max(maxY, r.maxY) - y)
+    }
+}
+
+/// x' = ax + cy + tx, y' = bx + dy + ty
+public struct CGAffineTransform: Equatable, Sendable {
+    public var a = 1.0, b = 0.0, c = 0.0, d = 1.0, tx = 0.0, ty = 0.0
+    public init() {}
+    public static let identity = CGAffineTransform()
+    func translated(_ x: CGFloat, _ y: CGFloat) -> CGAffineTransform {
+        var t = self
+        t.tx += a * x + c * y
+        t.ty += b * x + d * y
+        return t
+    }
+    func scaled(_ x: CGFloat, _ y: CGFloat) -> CGAffineTransform {
+        var t = self
+        t.a *= x; t.b *= x; t.c *= y; t.d *= y
+        return t
+    }
+    func rotated(_ r: CGFloat) -> CGAffineTransform {
+        let (s, k) = (sin(r), cos(r))
+        var t = self
+        t.a = a * k + c * s; t.b = b * k + d * s
+        t.c = c * k - a * s; t.d = d * k - b * s
+        return t
+    }
+    func applied(_ p: CGPoint) -> CGPoint { CGPoint(x: a * p.x + c * p.y + tx, y: b * p.x + d * p.y + ty) }
+}
 
 // MARK: Colours
 
-public struct CGColor: Sendable {
+public struct CGColor: Equatable, Sendable {
     let r: Float, g: Float, b: Float, a: Float
     public init(srgbRed r: CGFloat, green g: CGFloat, blue b: CGFloat, alpha a: CGFloat) {
         self.r = Float(r); self.g = Float(g); self.b = Float(b); self.a = Float(a)
     }
+    public init(red r: CGFloat, green g: CGFloat, blue b: CGFloat, alpha a: CGFloat) { self.init(srgbRed: r, green: g, blue: b, alpha: a) }
     public init(gray v: CGFloat, alpha a: CGFloat) { self.init(srgbRed: v, green: v, blue: v, alpha: a) }
+    public func copy(alpha: CGFloat) -> CGColor? { CGColor(srgbRed: CGFloat(r), green: CGFloat(g), blue: CGFloat(b), alpha: alpha) }
     public static let black = CGColor(gray: 0, alpha: 1)
     public static let white = CGColor(gray: 1, alpha: 1)
 }
 
-public struct NSColor: Sendable {
+public struct NSColor: Equatable, Sendable {
     public let cgColor: CGColor
     public init?(cgColor: CGColor) { self.cgColor = cgColor }
-    public init(calibratedRed r: CGFloat, green g: CGFloat, blue b: CGFloat, alpha a: CGFloat) {
-        cgColor = CGColor(srgbRed: r, green: g, blue: b, alpha: a)
-    }
+    public init(srgbRed r: CGFloat, green g: CGFloat, blue b: CGFloat, alpha a: CGFloat) { cgColor = CGColor(srgbRed: r, green: g, blue: b, alpha: a) }
+    public init(calibratedRed r: CGFloat, green g: CGFloat, blue b: CGFloat, alpha a: CGFloat) { self.init(srgbRed: r, green: g, blue: b, alpha: a) }
+    public init(red r: CGFloat, green g: CGFloat, blue b: CGFloat, alpha a: CGFloat) { self.init(srgbRed: r, green: g, blue: b, alpha: a) }
+    public init(white w: CGFloat, alpha a: CGFloat) { self.init(srgbRed: w, green: w, blue: w, alpha: a) }
     public func withAlphaComponent(_ a: CGFloat) -> NSColor {
-        NSColor(calibratedRed: CGFloat(cgColor.r), green: CGFloat(cgColor.g), blue: CGFloat(cgColor.b), alpha: a)
+        NSColor(srgbRed: CGFloat(cgColor.r), green: CGFloat(cgColor.g), blue: CGFloat(cgColor.b), alpha: a)
     }
-    public static let white = NSColor(calibratedRed: 1, green: 1, blue: 1, alpha: 1)
-    public static let black = NSColor(calibratedRed: 0, green: 0, blue: 0, alpha: 1)
+    public func blended(withFraction f: CGFloat, of o: NSColor) -> NSColor? {
+        func mix(_ x: Float, _ y: Float) -> CGFloat { CGFloat(x) * (1 - f) + CGFloat(y) * f }
+        let (p, q) = (cgColor, o.cgColor)
+        return NSColor(srgbRed: mix(p.r, q.r), green: mix(p.g, q.g), blue: mix(p.b, q.b), alpha: mix(p.a, q.a))
+    }
+    public static let white = NSColor(white: 1, alpha: 1)
+    public static let black = NSColor(white: 0, alpha: 1)
+    public static let clear = NSColor(white: 0, alpha: 0)
+    public static let systemOrange = NSColor(srgbRed: 1, green: 0.624, blue: 0.039, alpha: 1)
+    public static let systemGreen = NSColor(srgbRed: 0.188, green: 0.820, blue: 0.345, alpha: 1)
+}
+
+public struct CGGradient {
+    /// Where, and red, green, blue and alpha.
+    let stops: [CGFloat]
+    public init?(colorsSpace: CGColorSpace?, colors: CFArray, locations: [CGFloat]) {
+        stops = zip(locations, colors.compactMap { $0 as? CGColor }).flatMap { [$0, CGFloat($1.r), CGFloat($1.g), CGFloat($1.b), CGFloat($1.a)] }
+    }
+}
+public struct CGGradientDrawingOptions: OptionSet, Sendable {
+    public let rawValue: UInt32
+    public init(rawValue: UInt32) { self.rawValue = rawValue }
+    public static let drawsBeforeStartLocation = CGGradientDrawingOptions(rawValue: 1)
+    public static let drawsAfterEndLocation = CGGradientDrawingOptions(rawValue: 2)
 }
 
 // MARK: Pictures
@@ -37,39 +113,80 @@ public final class CGColorSpace {
     public static let sRGB = "sRGB"
     public init?(name: String) {}
 }
-/// Pixels as red, green, blue and alpha, not multiplied by it, is the only kind there is.
-public enum CGImageAlphaInfo: UInt32 { case last = 3 }
-public struct CGBitmapInfo { public init(rawValue: UInt32) {} }
+public func CGColorSpaceCreateDeviceRGB() -> CGColorSpace { CGColorSpace(name: CGColorSpace.sRGB)! }
+public enum CGImageAlphaInfo: UInt32 { case none, premultipliedLast, premultipliedFirst, last, first, noneSkipLast, noneSkipFirst }
+public struct CGBitmapInfo: Sendable {
+    public let rawValue: UInt32
+    public init(rawValue: UInt32) { self.rawValue = rawValue }
+    public static let byteOrder32Little = CGBitmapInfo(rawValue: 2 << 12)
+    var alpha: CGImageAlphaInfo { CGImageAlphaInfo(rawValue: rawValue & 31) ?? .last }
+    var little: Bool { rawValue & 0x7000 == CGBitmapInfo.byteOrder32Little.rawValue }
+}
 public enum CGColorRenderingIntent { case defaultIntent }
 public final class CGDataProvider {
     let data: Bytes
     public init?(data: CFData) { self.data = data }
 }
 
-/// A picture's pixels, which the page copies the first time it draws them and forgets when they go.
-final class Pixels {
-    let id: Int32, count: Int, at: UnsafeMutableRawPointer
+/// Something the page keeps for the game, and forgets when it goes.
+class Held {
+    let id: Int32
     nonisolated(unsafe) static var next: Int32 = 1
     nonisolated(unsafe) static var gone: [Int32] = []
+    init() {
+        id = Held.next
+        Held.next += 1
+    }
+    deinit { Held.gone.append(id) }
+}
+
+/// A picture's pixels, as red, green, blue and alpha, which the page copies the first time it draws them.
+final class Pixels: Held {
+    let at: UnsafeMutableRawPointer
     /// The latest of each size. Games hand over the same picture again and again, and it need only be sent once.
     nonisolated(unsafe) static var latest: [Int: Weak] = [:]
     struct Weak { weak var pixels: Pixels? }
 
-    private init(_ b: [UInt8], _ n: Int) {
-        id = Pixels.next
-        Pixels.next += 1
-        count = n
-        at = .allocate(byteCount: n, alignment: 16)
-        b.withUnsafeBytes { at.copyMemory(from: $0.baseAddress!, byteCount: n) }
+    private init(_ p: UnsafeMutableRawPointer) { at = p }
+    deinit { at.deallocate() }
+
+    /// Whether n pixels are the same: many at a time, as the web's own memcmp goes byte by byte.
+    private static func same(_ a: UnsafeMutableRawPointer, _ b: UnsafeMutableRawPointer, _ n: Int) -> Bool {
+        let p = a.assumingMemoryBound(to: UInt32.self), q = b.assumingMemoryBound(to: UInt32.self)
+        var i = 0
+        while i < n {
+            let end = min(i + 1024, n)
+            var differs: UInt32 = 0
+            while i < end { differs |= p[i] ^ q[i]; i += 1 }
+            if differs != 0 { return false }
+        }
+        return true
     }
-    deinit {
-        at.deallocate()
-        Pixels.gone.append(id)
-    }
-    static func of(_ b: [UInt8], _ w: Int, _ h: Int) -> Pixels {
-        let n = w * h * 4, key = w << 16 | h
-        if let p = latest[key]?.pixels, b.withUnsafeBytes({ memcmp($0.baseAddress!, p.at, n) }) == 0 { return p }
-        let p = Pixels(b, n)
+
+    static func of(_ b: [UInt8], _ w: Int, _ h: Int, _ info: CGBitmapInfo) -> Pixels {
+        let n = w * h, key = w << 16 | h
+        let new = UnsafeMutableRawPointer.allocate(byteCount: n * 4, alignment: 16), out = new.bindMemory(to: UInt32.self, capacity: n)
+        b.withUnsafeBytes { raw in
+            let p = raw.baseAddress!.assumingMemoryBound(to: UInt32.self)
+            switch (info.alpha, info.little) {
+            case (.noneSkipFirst, true): for i in 0..<n { let v = p[i]; out[i] = 0xFF00_0000 | v & 0xFF00 | (v & 0xFF) << 16 | (v >> 16) & 0xFF }
+            case (.noneSkipLast, false): for i in 0..<n { out[i] = p[i] | 0xFF00_0000 }
+            case (.premultipliedLast, false):        // the page wants colours that have not been multiplied by alpha
+                for i in 0..<n {
+                    let v = p[i], a = v >> 24
+                    if a == 255 || a == 0 { out[i] = v; continue }
+                    func whole(_ c: UInt32) -> UInt32 { min((c * 255 + a / 2) / a, 255) }
+                    out[i] = a << 24 | whole(v >> 16 & 0xFF) << 16 | whole(v >> 8 & 0xFF) << 8 | whole(v & 0xFF)
+                }
+            case (.last, false): new.copyMemory(from: raw.baseAddress!, byteCount: n * 4)
+            default: fatalError("no such pixels")
+            }
+        }
+        if let p = latest[key]?.pixels, same(new, p.at, n) {
+            new.deallocate()
+            return p
+        }
+        let p = Pixels(new)
         latest[key] = Weak(pixels: p)
         return p
     }
@@ -77,155 +194,211 @@ final class Pixels {
 
 public final class CGImage {
     public let width: Int, height: Int
-    let pixels: Pixels
-    public init?(width w: Int, height h: Int, bitsPerComponent: Int, bitsPerPixel: Int, bytesPerRow: Int, space: CGColorSpace,
-                 bitmapInfo: CGBitmapInfo, provider: CGDataProvider, decode: UnsafePointer<CGFloat>?, shouldInterpolate: Bool,
-                 intent: CGColorRenderingIntent) {
-        guard bitsPerPixel == 32, bytesPerRow == w * 4, provider.data.count >= w * h * 4 else { return nil }
-        width = w
-        height = h
-        pixels = Pixels.of(provider.data.bytes, w, h)
+    /// The whole picture this is some or all of: what keeps it, its number, where its pixels are, its size, and where in it this is.
+    let held: Held?, id: Int32, at: Int32, whole: (w: Int, h: Int), corner: (x: Int, y: Int)
+
+    init(_ held: Held?, id: Int32, at: Int32 = 0, whole: (w: Int, h: Int), corner: (x: Int, y: Int) = (0, 0), width: Int, height: Int) {
+        self.held = held; self.id = id; self.at = at; self.whole = whole; self.corner = corner
+        self.width = width; self.height = height
     }
+    public convenience init?(width w: Int, height h: Int, bitsPerComponent: Int, bitsPerPixel: Int, bytesPerRow: Int, space: CGColorSpace,
+                             bitmapInfo: CGBitmapInfo, provider: CGDataProvider, decode: UnsafePointer<CGFloat>?, shouldInterpolate: Bool,
+                             intent: CGColorRenderingIntent) {
+        guard bitsPerPixel == 32, bytesPerRow == w * 4, provider.data.count >= w * h * 4 else { return nil }
+        let p = Pixels.of(provider.data.bytes, w, h, bitmapInfo)
+        self.init(p, id: p.id, at: wasmAddress(p.at), whole: (w, h), width: w, height: h)
+    }
+    public var colorSpace: CGColorSpace? { CGColorSpace(name: CGColorSpace.sRGB) }
+    public func cropping(to r: CGRect) -> CGImage? {
+        CGImage(held, id: id, at: at, whole: whole, corner: (corner.x + Int(r.minX), corner.y + Int(r.minY)), width: Int(r.width), height: Int(r.height))
+    }
+}
+
+/// The pictures the page has already unpacked: those in PICTURES in game.sh, and those its Export.swift made.
+public final class CGImageSource { let image: CGImage; init(_ i: CGImage) { image = i } }
+public let kCGImageSourceShouldCacheImmediately = "cache"
+public func CGImageSourceCreateWithURL(_ u: CFURL, _: CFDictionary?) -> CGImageSource? { WebFiles.pictures[WebFiles.name(u.path)].map(CGImageSource.init) }
+public func CGImageSourceCreateImageAtIndex(_ s: CGImageSource, _: Int, _: CFDictionary?) -> CGImage? { s.image }
+public final class NSImage {
+    private let image: CGImage
+    public init?(contentsOf u: URL) {
+        guard let i = WebFiles.pictures[WebFiles.name(u.path)] else { return nil }
+        image = i
+    }
+    public func cgImage(forProposedRect: UnsafeMutablePointer<CGRect>?, context: NSGraphicsContext?, hints: [String: Any]?) -> CGImage? { image }
 }
 
 // MARK: Shapes
 
-public final class CGPath {
-    let rect: CGRect, corner: CGFloat
-    public init(roundedRect: CGRect, cornerWidth: CGFloat, cornerHeight: CGFloat, transform: UnsafePointer<CGAffineTransform>?) {
-        rect = roundedRect
-        corner = cornerWidth
+public class CGPath {
+    /// The commands that draw it.
+    var list: [Int32] = []
+    init() {}
+    public init(rect r: CGRect, transform: UnsafePointer<CGAffineTransform>?) { put(14, r.minX, r.minY, r.width, r.height) }
+    public init(ellipseIn r: CGRect, transform: UnsafePointer<CGAffineTransform>?) { put(16, r.minX, r.minY, r.width, r.height) }
+    public init(roundedRect r: CGRect, cornerWidth: CGFloat, cornerHeight: CGFloat, transform: UnsafePointer<CGAffineTransform>?) {
+        put(15, r.minX, r.minY, r.width, r.height, cornerWidth)
     }
-}
-
-public enum CGLineCap: Int32 { case butt, round, square }
-public enum CGInterpolationQuality: Int32 { case none, low, medium, high, `default` }
-
-public final class CGContext {
-    private var list: [Int32] = []
-    /// Pictures drawn this frame, kept until the page has seen them.
-    private var kept: [Pixels] = []
-    /// Set by the game around each picture it draws, inside saveGState and restoreGState.
-    public var interpolationQuality: CGInterpolationQuality = .default { didSet { put(10, interpolationQuality.rawValue) } }
-
-    public init() {}
-
-    // The numbers of the commands are those in painted/render.js.
-    private func put(_ command: Int32, _ whole: Int32...) { list.append(command); list += whole }
-    private func put(_ command: Int32, _ v: CGFloat...) {
+    func put(_ command: Int32, _ v: CGFloat...) {
         list.append(command)
         for x in v { list.append(Int32(bitPattern: Float(x).bitPattern)) }
     }
+}
+public final class CGMutablePath: CGPath {
+    public override init() { super.init() }
+    public func move(to p: CGPoint) { put(12, p.x, p.y) }
+    public func addLine(to p: CGPoint) { put(13, p.x, p.y) }
+    public func closeSubpath() { list.append(17) }
+}
+
+public enum CGLineCap: Int32, Sendable { case butt, round, square }
+public enum CGLineJoin: Int32, Sendable { case miter, round, bevel }
+public enum CGInterpolationQuality: Int32, Sendable { case none, low, medium, high, `default` }
+public enum CGBlendMode: Sendable { case normal, copy }
+
+public final class CGContext {
+    /// There are three kinds. The page's own; a sheet of its own size, which becomes a picture; and the game's own memory, which can only
+    /// be given a picture's pixels or a line of lettering.
+    enum Kind { case page, sheet(clear: Bool), memory(UnsafeMutablePointer<UInt8>) }
+    let kind: Kind
+    public let width: Int, height: Int
+
+    private var list: [Int32] = []
+    /// Pictures drawn, kept until the page has seen them.
+    private var kept: [Held] = []
+    /// Sheets finished since the page last drew, which it draws first.
+    private nonisolated(unsafe) static var sheets: [Int32] = [], sheetsKept: [Held] = []
+
+    /// Set by the game around each picture it draws, inside saveGState and restoreGState.
+    public var interpolationQuality: CGInterpolationQuality = .default { didSet { put(10, interpolationQuality.rawValue) } }
+    public var textMatrix = CGAffineTransform.identity
+    public var textPosition = CGPoint.zero
+    public private(set) var ctm = CGAffineTransform.identity
+    private var smooths = true, fill = CGColor.black
+    private var saved: [(CGAffineTransform, Bool, CGColor)] = []
+
+    public init() { kind = .page; width = 0; height = 0 }
+    public init?(data: UnsafeMutableRawPointer?, width w: Int, height h: Int, bitsPerComponent: Int, bytesPerRow: Int, space: CGColorSpace,
+                 bitmapInfo: UInt32) {
+        guard w > 0, h > 0 else { return nil }
+        width = w
+        height = h
+        if let data { kind = .memory(data.assumingMemoryBound(to: UInt8.self)) } else {
+            kind = .sheet(clear: [.premultipliedLast, .premultipliedFirst].contains(CGBitmapInfo(rawValue: bitmapInfo).alpha))
+        }
+    }
+
+    // The numbers of the commands are those in painted/render.js.
+    private func put(_ command: Int32, _ whole: Int32...) { list.append(command); list += whole }
+    private func put(_ command: Int32, _ v: CGFloat...) { list.append(command); add(v) }
+    private func add(_ v: [CGFloat]) { for x in v { list.append(Int32(bitPattern: Float(x).bitPattern)) } }
     private func put(_ command: Int32, _ c: CGColor) { put(command, CGFloat(c.r), CGFloat(c.g), CGFloat(c.b), CGFloat(c.a)) }
 
     /// A new frame, whose points are this many pixels of the canvas.
     public func begin(scaleX: CGFloat, scaleY: CGFloat) {
         list.removeAll(keepingCapacity: true)
         kept.removeAll(keepingCapacity: true)
-        for f in WebFonts.all { list += [25] + f.forPage }
+        ctm = CGAffineTransform().scaled(scaleX, scaleY)
+        saved = []
         put(0, scaleX, scaleY)
     }
     /// Has the page draw it.
     public func show() {
-        for id in Pixels.gone { put(24, id) }
-        Pixels.gone = []
-        list.withUnsafeBytes { js_draw(wasmAddress($0.baseAddress), Int32(list.count), 0, 0, 0, 0, 0, 0, 0) }
+        var all: [Int32] = []
+        for f in WebFonts.all { all += [25] + f.forPage }
+        for id in Held.gone { all += [24, id] }
+        Held.gone = []
+        all += CGContext.sheets
+        all += list
+        all.withUnsafeBytes { js_draw(wasmAddress($0.baseAddress), Int32(all.count), 0, 0, 0, 0, 0, 0, 0) }
+        CGContext.sheets.removeAll(keepingCapacity: true)
+        CGContext.sheetsKept = []
     }
 
-    public func saveGState() { list.append(1) }
-    public func restoreGState() { list.append(2) }
-    public func translateBy(x: CGFloat, y: CGFloat) { put(3, x, y) }
-    public func scaleBy(x: CGFloat, y: CGFloat) { put(4, x, y) }
+    public func makeImage() -> CGImage? { makeImage(tent: 0) }
+    public func webImage(tent: Int) -> CGImage? { makeImage(tent: Int32(tent)) }
+    /// What has been drawn on a sheet, blurred by a tent this many pixels wide.
+    func makeImage(tent: Int32) -> CGImage? {
+        guard case .sheet(let clear) = kind else { return nil }
+        let sheet = Held()
+        CGContext.sheets += [26, sheet.id, Int32(width), Int32(height), clear ? 1 : 0] + list + [27, sheet.id, tent, clear ? 1 : 0]
+        CGContext.sheetsKept += kept + [sheet]
+        return CGImage(sheet, id: sheet.id, whole: (width, height), width: width, height: height)
+    }
 
-    public func setFillColor(_ c: CGColor) { put(6, c) }
+    public func saveGState() { list.append(1); saved.append((ctm, smooths, fill)) }
+    public func restoreGState() { list.append(2); if let s = saved.popLast() { (ctm, smooths, fill) = s } }
+    public func translateBy(x: CGFloat, y: CGFloat) { put(3, x, y); ctm = ctm.translated(x, y) }
+    public func scaleBy(x: CGFloat, y: CGFloat) { put(4, x, y); ctm = ctm.scaled(x, y) }
+    public func rotate(by r: CGFloat) { put(5, r); ctm = ctm.rotated(r) }
+    public func convertToDeviceSpace(_ p: CGPoint) -> CGPoint { ctm.applied(p) }
+    public func convertToDeviceSpace(_ s: CGSize) -> CGSize { CGSize(width: ctm.a * s.width + ctm.c * s.height, height: ctm.b * s.width + ctm.d * s.height) }
+    public func convertToDeviceSpace(_ r: CGRect) -> CGRect {
+        let p = ctm.applied(r.origin), q = ctm.applied(CGPoint(x: r.maxX, y: r.maxY))
+        return CGRect(x: min(p.x, q.x), y: min(p.y, q.y), width: abs(q.x - p.x), height: abs(q.y - p.y))
+    }
+
+    public func setFillColor(_ c: CGColor) { fill = c; put(6, c) }
+    public func setFillColor(red: CGFloat, green: CGFloat, blue: CGFloat, alpha: CGFloat) { setFillColor(CGColor(srgbRed: red, green: green, blue: blue, alpha: alpha)) }
     public func setStrokeColor(_ c: CGColor) { put(7, c) }
     public func setLineWidth(_ w: CGFloat) { put(8, w) }
     public func setLineCap(_ c: CGLineCap) { put(9, c.rawValue) }
+    public func setLineJoin(_ j: CGLineJoin) { put(31, j.rawValue) }
+    public func setAlpha(_ a: CGFloat) { put(32, a) }
+    /// A sheet starts clear and is only copied to once, so copying is no different.
+    public func setBlendMode(_: CGBlendMode) {}
+    public func setAllowsFontSmoothing(_ on: Bool) { smooths = on }
+    public func setShouldSmoothFonts(_: Bool) {}
+    public func setShouldAntialias(_: Bool) {}
 
     public func beginPath() { list.append(11) }
     public func move(to p: CGPoint) { put(12, p.x, p.y) }
     public func addLine(to p: CGPoint) { put(13, p.x, p.y) }
-    public func addPath(_ p: CGPath) { put(15, p.rect.minX, p.rect.minY, p.rect.width, p.rect.height, p.corner) }
+    public func addRect(_ r: CGRect) { put(14, r.minX, r.minY, r.width, r.height) }
+    public func addEllipse(in r: CGRect) { put(16, r.minX, r.minY, r.width, r.height) }
+    public func closePath() { list.append(17) }
+    public func addPath(_ p: CGPath) { list += p.list }
     public func fillPath() { list.append(18) }
     public func strokePath() { list.append(19) }
     public func fill(_ r: CGRect) { put(21, r.minX, r.minY, r.width, r.height) }
+    public func stroke(_ r: CGRect) { beginPath(); addRect(r); strokePath() }
+    public func fillEllipse(in r: CGRect) { beginPath(); addEllipse(in: r); fillPath() }
+    public func strokeEllipse(in r: CGRect) { beginPath(); addEllipse(in: r); strokePath() }
     public func clip(to r: CGRect) { put(20, r.minX, r.minY, r.width, r.height) }
+    public func clip() { list.append(30) }
+
+    public func drawRadialGradient(_ g: CGGradient, startCenter s: CGPoint, startRadius: CGFloat, endCenter e: CGPoint, endRadius: CGFloat,
+                                   options o: CGGradientDrawingOptions) {
+        put(28, s.x, s.y, startRadius, e.x, e.y, endRadius)
+        list += [Int32(o.rawValue), Int32(g.stops.count)]
+        add(g.stops)
+    }
+    public func drawLinearGradient(_ g: CGGradient, start s: CGPoint, end e: CGPoint, options o: CGGradientDrawingOptions) {
+        put(29, s.x, s.y, e.x, e.y)
+        list += [Int32(o.rawValue), Int32(g.stops.count)]
+        add(g.stops)
+    }
 
     public func draw(_ i: CGImage, in r: CGRect) {
-        kept.append(i.pixels)
-        put(22, i.pixels.id, wasmAddress(i.pixels.at), Int32(i.width), Int32(i.height))
-        for v in [r.minX, r.minY, r.width, r.height] { list.append(Int32(bitPattern: Float(v).bitPattern)) }
+        if case .memory(let to) = kind {
+            guard i.width == width, i.height == height, r == CGRect(x: 0, y: 0, width: width, height: height), i.at == 0 else { fatalError("can't copy that") }
+            js_draw(wasmAddress(to), Int32(width * height * 4), i.id, 0, 0, 0, 0, 0, 2)
+            return
+        }
+        if let h = i.held { kept.append(h) }
+        list += [22, i.id, i.at, Int32(i.whole.w), Int32(i.whole.h)]
+        add([r.minX, r.minY, r.width, r.height])
+        list += [Int32(i.corner.x), Int32(i.corner.y), Int32(i.width), Int32(i.height)]
     }
 
-    func text(_ s: String, _ font: NSFont, _ c: CGColor, x: CGFloat, baseline: CGFloat, flipped: Bool) {
-        put(23, CGFloat(font.pointSize), x, baseline, flipped ? 1 : -1, CGFloat(c.r), CGFloat(c.g), CGFloat(c.b), CGFloat(c.a))
+    func text(_ s: String, _ font: NSFont, _ c: CGColor, x: CGFloat, baseline: CGFloat) {
+        if case .memory(let to) = kind {
+            WebGlyphs.draw(s, font, fill, into: to, width, height, x: x, baseline: baseline)
+            return
+        }
+        put(23, CGFloat(font.pointSize), x, baseline, smooths ? 1 : 0, CGFloat(c.r), CGFloat(c.g), CGFloat(c.b), CGFloat(c.a))
         list += [Int32(font.face.number), Int32(s.unicodeScalars.count)]
         for u in s.unicodeScalars { list.append(Int32(u.value)) }
-    }
-}
-
-// MARK: Lettering, drawn large on the Mac by Sources/PaintedExporter and made smaller by the page
-
-final class WebFonts {
-    nonisolated(unsafe) static var all: [WebFonts] = []
-    let number: Int, name: String
-    /// As parts of the font's size.
-    let advance: CGFloat, ascent: CGFloat, descent: CGFloat
-    private let more: [Int32], offset: Int
-
-    static func add(_ f: [String]) { all.append(WebFonts(f)) }
-    /// M name advance ascent descent, then the size drawn, the cell's width and height, where in it a letter starts, how many
-    /// cells in a row, the first character, how many, and where in the block.
-    private init(_ f: [String]) {
-        number = WebFonts.all.count
-        name = f[1]
-        advance = CGFloat(f[2])!
-        ascent = CGFloat(f[3])!
-        descent = CGFloat(f[4])!
-        more = f[5..<13].map { Int32($0)! }
-        offset = Int(f[13])!
-    }
-    var forPage: [Int32] {
-        [Int32(number), wasmAddress(WebFiles.block + offset), Int32(bitPattern: Float(advance).bitPattern)] + more
-    }
-    static func named(_ n: String) -> WebFonts? { all.first { $0.name == n } }
-}
-
-public final class NSFont {
-    public struct Weight: Sendable { let name: String; public static let regular = Weight(name: "Regular"), bold = Weight(name: "Bold") }
-    let face: WebFonts
-    public let pointSize: CGFloat
-    private init(_ f: WebFonts, _ s: CGFloat) { face = f; pointSize = s }
-    public init?(name: String, size: CGFloat) {
-        guard let f = WebFonts.named(name) else { return nil }
-        face = f
-        pointSize = size
-    }
-    public static func monospacedSystemFont(ofSize s: CGFloat, weight: Weight) -> NSFont {
-        guard let f = WebFonts.named("MonospacedSystem-" + weight.name) ?? WebFonts.all.first else { fatalError("no lettering: see FONTS in game.sh") }
-        return NSFont(f, s)
-    }
-}
-
-public final class NSAttributedString {
-    public enum Key { case font, foregroundColor }
-    public let string: String
-    private let font: NSFont, color: NSColor
-    public init(string: String, attributes: [Key: Any]) {
-        self.string = string
-        font = attributes[.font] as? NSFont ?? .monospacedSystemFont(ofSize: 12, weight: .regular)
-        color = attributes[.foregroundColor] as? NSColor ?? .black
-    }
-    // The Mac sets lines a whole number of points high, with the baseline a whole number down.
-    private var ascent: CGFloat { (font.face.ascent * font.pointSize).rounded() }
-    public func size() -> CGSize {
-        CGSize(width: CGFloat(string.count) * font.face.advance * font.pointSize, height: ascent + (font.face.descent * font.pointSize).rounded())
-    }
-    /// p is the top left corner in a flipped context, and the bottom left in any other.
-    public func draw(at p: CGPoint) {
-        guard let g = NSGraphicsContext.current else { return }
-        let base = g.isFlipped ? p.y + ascent : p.y + size().height - ascent
-        g.cgContext.text(string, font, color.cgColor, x: p.x, baseline: base, flipped: g.isFlipped)
     }
 }
 
@@ -244,5 +417,15 @@ public final class NSGraphicsContext {
 // MARK: The clock
 
 /// The page moves the clock on by each frame's time, so that a test can say how long a frame took.
-public enum WebClock { public nonisolated(unsafe) static var now: Double = 1 }
+public enum WebClock {
+    public nonisolated(unsafe) static var now: Double = 1
+    private nonisolated(unsafe) static var waiting: [(at: Double, does: () -> Void)] = []
+    static func after(_ s: Double, _ does: @escaping () -> Void) { waiting.append((now + s, does)) }
+    public static func move(_ dt: Double) {
+        now += dt
+        let due = waiting.filter { $0.at <= now }
+        waiting.removeAll { $0.at <= now }
+        for d in due { d.does() }
+    }
+}
 public func CACurrentMediaTime() -> Double { WebClock.now }

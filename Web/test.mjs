@@ -91,7 +91,7 @@ try {
   await open();
   check('remembers Hi-Res', (await state()).display === 0);
   await js('window.testHold = true; for (let i = 0; i < 180; i++) webGame.step(1/60)');
-  const f = n => `webGame.game.game_key([122,120,99,118,96,97,98,100,101,109,103,111][${n - 1}],1,0); webGame.step(1/60); webGame.game.game_key([122,120,99,118,96,97,98,100,101,109,103,111][${n - 1}],0,0)`;
+  const f = n => `webGame.game.game_key([122,120,99,118,96,97,98,100,101,109,103,111][${n - 1}],1,0); webGame.step(1/30); webGame.game.game_key([122,120,99,118,96,97,98,100,101,109,103,111][${n - 1}],0,0)`;
   await shoot('00_title');
   await shoot('10_title_micro', f(12));
   if (own.titlePages !== false) {
@@ -139,13 +139,15 @@ try {
     check(name, (await js(`webGame.game.test_state(${which})`)) < n);
   }
   if (own.steady) await js(own.steady);
-  const pause = own.pauseKey ?? ['KeyP', 'p'];
-  if (own.numberKeys) await tap(...pause); else await tap('Digit2', '2');
-  check(own.numberKeys ? pause[1].toUpperCase() + ' pauses' : '2 pauses, as F2', (await state()).paused === 1);
+  if (own.numberKeys) await tap('KeyP', 'p'); else await tap('Digit2', '2');
+  check(own.numberKeys ? 'P pauses' : '2 pauses, as F2', (await state()).paused === 1);
   await js('window.testHold = true'); await shoot('paused'); await js('window.testHold = false');
-  await tap('F2', 'F2');
-  check('F2 carries on', (await state()).paused === 0);
-  await click(1024 * 11.5 / 12, 800);
+  const carryOn = own.resume ?? ['F2', 'F2'];
+  if (own.resume) await sleep(2500);         // its page may take a moment to come up, and to go
+  await tap(...carryOn);
+  if (own.resume) await sleep(2500);
+  check(carryOn[0] + ' carries on', (await state()).paused === 0);
+  await click(1024 * 11.5 / 12, 800); await sleep(100);
   check('clicking F12 on the strip changes the picture', (await state()).display === 2);
   await js('window.testHold = true'); await shoot('play_bbc'); await js('window.testHold = false');
   await js("window.dispatchEvent(new Event('blur'))");
@@ -176,7 +178,7 @@ try {
     for (const c of 'M4K') await tap(c === '4' ? 'Digit4' : 'Key' + c, c.toLowerCase());
     await tap('Enter', 'Enter');
     await sleep(200);
-    const saved = await js(`localStorage.getItem(document.body.dataset.game + './saves/' + ${own.saves ? JSON.stringify(own.saves) : 'document.title'} + '/highscores.json')`);
+    const saved = await js(`localStorage.getItem(document.body.dataset.game + './saves/' + ${own.saves ? JSON.stringify(own.saves) : 'document.title'} + '/${own.scores ?? 'highscores'}.json')`);
     check('the initials are saved, digits and all', /"M4K"/i.test(saved ?? ''), (saved ?? 'nothing').slice(0, 120));
   }
   await open();
@@ -193,7 +195,7 @@ try {
   say('     graphics: ' + await js("(() => { const g = webGame.renderer.gl; if (!g) return 'a 2D canvas'; const e = g.getExtension('WEBGL_debug_renderer_info'); return g.getParameter(e.UNMASKED_RENDERER_WEBGL) + ', GL error ' + g.getError(); })()"));
 
   // 6. The mouse, in games that have one, then a pretend controller.
-  await tap(...own.home ?? ['F11', 'F11']);
+  if (own.goHome) await own.goHome({ js, tap, sleep }); else await tap(...own.home ?? ['F11', 'F11']);
   await click(512, 400);
   check('with KEYS a click does not start a game', (await state()).phase === 0);
   check('Ctrl with a letter is the browser\'s on the title page', !(await ctrlLetter()));
@@ -225,8 +227,8 @@ try {
   await click(512, 400);
   check('with JOYSTICK a click does not start a game', (await state()).phase === 0);
   const press = async b => { await js('pad.buttons[' + b + '].value = 1'); await sleep(120); await js('pad.buttons[' + b + '].value = 0'); await sleep(120); };
-  await press(0);
-  check('the controller starts a game', (await state()).phase !== 0);
+  if (own.padStarts === false) await tap('Space', ' ');
+  else { await press(0); check('the controller starts a game', (await state()).phase !== 0); }
   await sleep(2600);
   if (own.steady) await js(own.steady);
   const p0 = (await state()).x;
@@ -241,9 +243,11 @@ try {
     check('it rumbles', await js('window.rumbles > 0'));
   }
   if (own.steady) await js(own.steady);
-  await press(9);
-  check('Options pauses', (await state()).paused === 1);
-  await press(9);
+  await press(own.padPause ?? 9);
+  check(own.padPause ? 'its button pauses' : 'Options pauses', (await state()).paused === 1);
+  if (own.padPause) await sleep(2500);       // its page may take a moment to come up
+  await press(own.padResume ?? 9);
+  if (own.padPause) await sleep(2500);
   check('and carries on', (await state()).paused === 0);
   await js('navigator.getGamepads = () => []'); await sleep(200);
   check('unplugging it pauses the game', (await state()).paused === 1);

@@ -54,7 +54,8 @@ Fortress and Snapper share, with more in `Join.swift` (see "The later pattern" b
 
 Points to watch:
 
-- `Int` is 32 bits on the web. The build stops if it finds a shift that needs 64.
+- `Int` is 32 bits on the web. The build stops if it finds a shift that needs 64, but not a sum that grows too big as the game goes on, which
+  stops the game: use `&*` and `&+` for those. The test's forty minutes are there to find them.
 - WebGL does not define `smoothstep` with its edges reversed, which Metal allows. Use `mstep` for those.
 - A game whose `FrameData` has a `soft` flag gets its title backdrop blurred, by the amount set in BBCFrame's `TitleBackdrop`.
 - A backdrop drawn from the shape of the ground gets it from `setField`, which the game's `Join.swift` calls; its shader reads `field`.
@@ -106,19 +107,34 @@ as it is: a stand-in for Core Graphics makes a list of what it draws, and `paint
 - `APP_FILES`: the files in `Sources/<Game>App` to use whole.
 - `take()`, if it needs parts of another file, such as `main.swift`: it copies them out with `sed`. The build stops if they no longer fit.
 - `FILES`: the files and folders the game reads, which are packed as they are.
-- `FONTS`: the fonts it writes with. Their letters are drawn large on this Mac and packed, so the web needs no fonts. Small letters are
-  thickened as macOS does it, by amounts measured with Menlo.
+- `FONTS`: the fonts it writes with, each with `:` and any characters it needs beyond the usual ones. Their letters are drawn large on
+  this Mac and packed, so the web needs no fonts. Small letters are thickened as macOS does it, by amounts measured with Menlo.
 
 `Join.swift` has a class that conforms to `PaintedGame` (see `Sources/Painted/Game/WebMain.swift`) and does what the Mac game's window does.
-The stand-in covers only what Manic Miner draws: lines, rectangles, rounded rectangles, pictures and lettering. Gradients, ellipses, shadows,
-turned pictures and filters would have to be added. `test.mjs` can say that a game has no title pages, rumble or `F8` for the controller.
+
+The other painted games show the rest:
+
+- **Crazy Painter** draws with SpriteKit, and `Shims/SpriteKit.swift` stands in for the part it uses. Its artwork is made by its own code when it
+  starts, so `Export.swift` does that on this Mac instead and saves the pictures; `ART` in `game.sh` lists the files that takes, and
+  `take_art()` copies parts of others.
+- **Starship Command** has `PICTURES`, a folder of artwork to pack for the web: a picture is kept as a JPEG and a mask where that is much
+  smaller. Its sounds go through the stand-in for `AVAudioPlayer`.
+- **Repton** and **Repton Two** are two games from one repository, each with a folder of its own. `MODULE`, `APP` and `JOIN` in `game.sh` say
+  where the rules, the app and `Join.swift` are, when they are not where the game's name suggests. They fill their Hi-Res picture themselves, a
+  dot at a time, so they have `SIMD=yes`, which needs Safari 16.4 or another browser from about 2021 or later.
+
+The stand-in covers what these games draw: lines, paths, rectangles, ellipses, gradients, clipping, turned and blurred pictures, and lettering.
+Shuffling an array gives the same order as on the Mac. In `test.mjs` a game can say that it has no title pages, rumble or `F8` for the
+controller, that a controller can't start it (`padStarts`), that it uses the number keys itself (`numberKeys`), which button pauses it
+(`padPause`), and which key carries on (`resume`).
 
 ## Differences from the Mac
 
 - The number keys `1` to `9`, `0`, `-` and `=` do the same as `F1` to `F12`, as browsers and Windows use some of those. A game that has
   its own use for some keeps them in play: `1`, `2` and `3` fire Missile Command's batteries, `1` and `2` dig
   and fill in Monsters, `1` to `6` and `0` choose the planet and its gravity in Thrust,
-  and `1` to `4` are Imogen's forms. In Manic Miner all ten are for walking, jumping and the cheat.
+  and `1` to `4` are Imogen's forms. In Manic Miner all ten are for walking, jumping and the cheat,
+  and in Starship Command they are for its dampers and options.
 - On Windows and Linux `Ctrl+W` closes the tab, and no page can stop it. In games that use `Ctrl`, don't steer with `W` as well there.
   In those games other letters go to the game while it is being played, even with `Ctrl` held. Everywhere else `Ctrl` with a letter
   is the browser's, except Imogen's `Ctrl+S` and `Ctrl+L`.

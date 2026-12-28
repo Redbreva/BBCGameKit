@@ -1,42 +1,109 @@
-// The files a painted game reads, all in one block that the page loads as the game's artwork, and what it reads them with.
+// The files a painted game reads, all in one block that the page loads as the game's artwork, what it reads them with, and what it
+// keeps files of its own with.
 
-/// The block, and where each file is in it.
+/// The block, and where each file is in it; and the pictures the page has unpacked.
 public enum WebFiles {
     nonisolated(unsafe) static var block = UnsafeMutableRawPointer.allocate(byteCount: 1, alignment: 16)
     nonisolated(unsafe) static var index: [String: (at: Int, count: Int)] = [:]
+    nonisolated(unsafe) static var pictures: [String: CGImage] = [:]
+    /// Their numbers start here, clear of the ones a game makes.
+    private static let firstPicture: Int32 = 1 << 24
 
     /// Reads atlas.txt, as Sources/PaintedExporter wrote it, and asks the page for the block.
     public static func open(_ text: String) {
-        var size = 0
-        for line in text.split(separator: "\n") {
-            let f = line.split(separator: " ", maxSplits: 3).map(String.init)
+        setenv("HOME", "/saves", 1)
+        let lines = text.split(separator: "\n").map { $0.split(separator: " ").map(String.init) }
+        guard let s = lines.first(where: { $0[0] == "S" }) else { return }
+        let size = Int(s[1])! * Int(s[2])! * 4
+        block = UnsafeMutableRawPointer.allocate(byteCount: size, alignment: 16)
+        js_draw(wasmAddress(block), Int32(size), 0, 0, 0, 0, 0, 0, 1)
+        for f in lines {
             switch f[0] {
-            case "S": size = Int(f[1])! * Int(f[2])! * 4
-            case "F": index[f[3]] = (Int(f[1])!, Int(f[2])!)
-            case "M": WebFonts.add(line.split(separator: " ").map(String.init))
+            case "F": index[f[3...].joined(separator: " ")] = (Int(f[1])!, Int(f[2])!)
+            case "M": WebFonts.add(f)
+            case "G": WebGlyphs.add(f)
+            case "I":
+                let w = Int(f[1])!, h = Int(f[2])!
+                pictures[f[3...].joined(separator: " ")] = CGImage(nil, id: firstPicture + Int32(pictures.count), whole: (w, h), width: w, height: h)
             default: break
             }
         }
-        block = UnsafeMutableRawPointer.allocate(byteCount: size, alignment: 16)
-        js_draw(wasmAddress(block), Int32(size), 0, 0, 0, 0, 0, 0, 1)
     }
+    /// A path as the lists have it: from the game's folder, or from its bundle.
+    static func name(_ path: String) -> String { path.hasPrefix(Bundle.folder + "/") ? String(path.dropFirst(Bundle.folder.count + 1)) : path }
+}
+
+public final class Bundle {
+    public nonisolated(unsafe) static let main = Bundle()
+    static let folder = "/bundle"
+    public var resourceURL: URL? { URL(fileURLWithPath: Bundle.folder) }
+    public var executableURL: URL? { nil }
+}
+extension URL {
+    public func resolvingSymlinksInPath() -> URL { self }
+    public var lastPathComponent: String { path.split(separator: "/").last.map(String.init) ?? "" }
+    public func deletingPathExtension() -> URL {
+        guard let dot = path.lastIndex(of: "."), !path[dot...].contains("/") else { return self }
+        return URL(fileURLWithPath: String(path[..<dot]))
+    }
+    public func appendingPathExtension(_ e: String) -> URL { URL(fileURLWithPath: path + "." + e) }
 }
 
 /// Foundation's Data, which web.sh renames in painted games: the Data in Storage.swift is only text.
 public struct Bytes: Sequence {
-    let bytes: [UInt8]
+    private(set) var bytes: [UInt8]
     public var count: Int { bytes.count }
+    public init(capacity n: Int) { bytes = []; bytes.reserveCapacity(n) }
+    public mutating func append<S: Sequence>(contentsOf s: S) where S.Element == UInt8 { bytes.append(contentsOf: s) }
+    /// One of the game's files, or one it has saved, which the browser keeps as text: a mark, then a character for each byte.
     public init(contentsOf u: URL) throws {
-        guard let f = WebFiles.index[u.path] else { throw WebFileError() }
-        bytes = [UInt8](UnsafeRawBufferPointer(start: WebFiles.block + f.at, count: f.count))
+        if let f = WebFiles.index[WebFiles.name(u.path)] {
+            bytes = [UInt8](UnsafeRawBufferPointer(start: WebFiles.block + f.at, count: f.count))
+        } else if let s = WebStore.load(u.path) {
+            bytes = s.unicodeScalars.first == "\u{1}" ? s.unicodeScalars.dropFirst().map { UInt8(truncatingIfNeeded: $0.value) } : [UInt8](s.utf8)
+        } else { throw WebFileError() }
     }
     public init<S: Sequence>(_ s: S) where S.Element == UInt8 { bytes = [UInt8](s) }
+    public init<T>(buffer: UnsafeBufferPointer<T>) { bytes = [UInt8](UnsafeRawBufferPointer(buffer)) }
     public func makeIterator() -> IndexingIterator<[UInt8]> { bytes.makeIterator() }
+    public enum WritingOptions { case atomic }
+    public func write(to u: URL, options: WritingOptions = .atomic) throws {
+        var s = String.UnicodeScalarView("\u{1}".unicodeScalars)
+        for b in bytes { s.append(UnicodeScalar(b)) }
+        WebStore.save(u.path, String(s))
+    }
 }
 public typealias CFData = Bytes
 
+extension JSONDecoder {
+    public func decode<T: Decodable>(_ t: T.Type, from b: Bytes) throws -> T { try decode(t, from: Data(text: String(decoding: b.bytes, as: UTF8.self))) }
+}
+
+public final class NSNumber { public let intValue: Int; init(_ v: Int) { intValue = v } }
+extension ObjCBool: ExpressibleByBooleanLiteral {
+    public init(booleanLiteral: Bool) { self.init() }
+    public var boolValue: Bool { false }
+}
+/// There are files but no folders, and nobody can add any.
 extension FileManager {
-    public func fileExists(atPath p: String) -> Bool { WebFiles.index[p] != nil }
+    public enum FileAttributeKey { case size }
+    public func fileExists(atPath p: String) -> Bool {
+        let n = WebFiles.name(p)
+        return WebFiles.index[n] != nil || WebFiles.pictures[n] != nil || WebStore.load(p) != nil
+    }
+    public func fileExists(atPath p: String, isDirectory: UnsafeMutablePointer<ObjCBool>?) -> Bool { fileExists(atPath: p) }
+    public func contents(atPath p: String) -> Bytes? { try? Bytes(contentsOf: URL(fileURLWithPath: p)) }
+    public func contentsOfDirectory(atPath: String) throws -> [String] { throw WebFileError() }
+    public func attributesOfItem(atPath p: String) throws -> [FileAttributeKey: Any] { [.size: NSNumber(contents(atPath: p)?.count ?? 0)] }
+    public func copyItem(at: URL, to: URL) throws { throw WebFileError() }
+    public var currentDirectoryPath: String { "." }
+}
+/// Games write a file under another name, then give it its own.
+public func rename(_ from: String, _ to: String) -> Int32 {
+    guard let s = WebStore.load(from) else { return -1 }
+    WebStore.save(to, s)
+    WebStore.save(from, "")
+    return 0
 }
 
 public enum StringEncoding { case ascii, utf8 }
@@ -44,7 +111,16 @@ extension String {
     public init?<S: Sequence>(bytes: S, encoding: StringEncoding) where S.Element == UInt8 {
         self.init(decoding: Array(bytes), as: UTF8.self)
     }
+    public init?(data: Bytes, encoding: StringEncoding) { self.init(decoding: data.bytes, as: UTF8.self) }
+    public func trimmingCharacters(in set: WebCharacters) -> String {
+        var s = Substring(self)
+        while let f = s.first, set.characters.contains(f) { s.removeFirst() }
+        while let l = s.last, set.characters.contains(l) { s.removeLast() }
+        return String(s)
+    }
 }
+/// What web.sh makes of CharacterSet(charactersIn:); the CharacterSet in Basics.swift has only two kinds of space.
+public struct WebCharacters { let characters: String; public init(charactersIn c: String) { characters = c } }
 
 // MARK: Unpacking what zlib packed
 
@@ -161,3 +237,5 @@ public func compression_decode_buffer(_ out: UnsafeMutablePointer<UInt8>, _ room
     }
     return bad ? 0 : n
 }
+
+public func NSHomeDirectory() -> String { "/saves" }

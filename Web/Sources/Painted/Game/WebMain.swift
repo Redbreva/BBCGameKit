@@ -7,8 +7,12 @@ import AppleShims
 protocol PaintedGame: AnyObject {
     /// One frame, in a view of this size in points, with y down.
     func drawFrame(_ ctx: CGContext, _ size: CGSize)
-    /// A key by its Mac key code.
+    /// A key by its Mac key code. A game that wants repeats, or the characters typed, takes keyDown and keyUp instead.
     func key(_ code: UInt16, down: Bool)
+    func keyDown(_ k: WebKey)
+    func keyUp(_ k: WebKey)
+    /// Text pasted into the page.
+    func paste(_ s: String)
     func modifiers(shift: Bool, control: Bool)
     /// kind: 0 move, 1 down, 2 up, 3 left the page. p is in the view's points, y down.
     func mouse(_ kind: Int32, _ button: Int, _ p: CGPoint)
@@ -25,11 +29,24 @@ protocol PaintedGame: AnyObject {
     func testSet(_ which: Int32, _ value: Int)
 }
 
+/// What a game's NSEvent becomes: a key going down or up.
+public struct WebKey {
+    public var keyCode: UInt16, isARepeat = false, characters: String?, modifierFlags = NSEvent.ModifierFlags()
+    public var charactersIgnoringModifiers: String? { characters }
+}
+extension PaintedGame {
+    func key(_ code: UInt16, down: Bool) {}
+    func keyDown(_ k: WebKey) { if !k.isARepeat { key(k.keyCode, down: true) } }
+    func keyUp(_ k: WebKey) { key(k.keyCode, down: false) }
+    func paste(_ s: String) {}
+}
+
 /// Keeps a value the Mac games share between threads. The page has only one. (AppleShims has the kind that keeps nothing.)
 final class OSAllocatedUnfairLock<State> {
     private var state: State
     init(initialState: State) { state = initialState }
     func withLock<R>(_ body: (inout State) throws -> R) rethrows -> R { try body(&state) }
+    func withLockIfAvailable<R>(_ body: (inout State) throws -> R) rethrows -> R? { try body(&state) }
 }
 
 nonisolated(unsafe) var game: PaintedGame!
@@ -51,7 +68,7 @@ public func gameStart(_ bytes: Int32) {
 
 @_expose(wasm, "game_frame") @_cdecl("game_frame")
 public func gameFrame(_ dt: Double, _ w: Double, _ h: Double, _ pw: Int32, _ ph: Int32) {
-    WebClock.now += dt
+    WebClock.move(dt)
     viewHeight = h
     canvas.begin(scaleX: Double(pw) / max(1, w), scaleY: Double(ph) / max(1, h))
     game.drawFrame(canvas, CGSize(width: w, height: h))
@@ -61,8 +78,18 @@ public func gameFrame(_ dt: Double, _ w: Double, _ h: Double, _ pw: Int32, _ ph:
 /// down: 0 up, 1 down, 2 still down and repeating.
 @_expose(wasm, "game_key") @_cdecl("game_key")
 public func gameKey(_ code: Int32, _ down: Int32, _ character: Int32) {
-    if down != 2 { game.key(UInt16(code), down: down == 1) }
+    var typed = character > 0 ? UnicodeScalar(UInt32(character)).map { String(Character($0)) } : nil
+    if down == 1 { lastTyped = (code, typed) } else if lastTyped.0 == code { typed = lastTyped.1 }        // the page says which only once
+    // The Mac gives these characters too
+    typed = typed ?? [36: "\r", 76: "\r", 53: "\u{1B}", 51: "\u{7F}"][code]
+    let k = WebKey(keyCode: UInt16(code), isARepeat: down == 2, characters: typed, modifierFlags: flags)
+    if down == 0 { game.keyUp(k) } else { game.keyDown(k) }
 }
+nonisolated(unsafe) var lastTyped: (Int32, String?) = (-1, nil)
+nonisolated(unsafe) var flags = NSEvent.ModifierFlags()
+
+@_expose(wasm, "game_paste") @_cdecl("game_paste")
+public func gamePaste(_ bytes: Int32) { game.paste(inboxText(bytes)) }
 
 /// A letter with Command or Ctrl: the browser's.
 @_expose(wasm, "game_command") @_cdecl("game_command")
@@ -72,7 +99,10 @@ public func gameCommand(_ character: Int32) -> Int32 { 0 }
 public func gameTyping() -> Int32 { Int32(game.numberKeysInPlay) }
 
 @_expose(wasm, "game_modifiers") @_cdecl("game_modifiers")
-public func gameModifiers(_ shift: Int32, _ control: Int32, _ capsLock: Int32) { game.modifiers(shift: shift != 0, control: control != 0) }
+public func gameModifiers(_ shift: Int32, _ control: Int32, _ capsLock: Int32) {
+    flags = NSEvent.ModifierFlags().union(shift != 0 ? .shift : []).union(control != 0 ? .control : []).union(capsLock != 0 ? .capsLock : [])
+    game.modifiers(shift: shift != 0, control: control != 0)
+}
 
 /// The page counts y up from the bottom, for the other games.
 @_expose(wasm, "game_mouse") @_cdecl("game_mouse")
@@ -91,7 +121,11 @@ public func padConnect(_ kind: Int32) { GCController.webConnect(kind: kind) }
 
 /// 21 floats are in the inbox: 17 buttons and 4 axes.
 @_expose(wasm, "pad_update") @_cdecl("pad_update")
-public func padUpdate() { GCController.webUpdate(UnsafeRawPointer(inbox).assumingMemoryBound(to: Float.self)) }
+public func padUpdate() {
+    let v = UnsafeRawPointer(inbox).assumingMemoryBound(to: Float.self)
+    GCController.webUpdate(v)
+    GCExtendedGamepad.webSticks(v)
+}
 
 @_expose(wasm, "audio_render") @_cdecl("audio_render")
 public func audioRender(_ frames: Int32) -> Int32 { wasmAddress(WebAudio.render(Int(frames))) }

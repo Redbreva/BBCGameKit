@@ -89,6 +89,10 @@ to the end of the world's sprites, and moves the origin of its positions from a 
 - A `backdrop` with a picture in it, such as Snapper's maze, can use the artwork itself as `art`: add the picture in `Export.swift` and
   send where it is with the backdrop's own numbers.
 
+JCB Digger is the example of a game with more pictures than the atlas holds. Its `Export.swift` puts them underneath, with smaller copies,
+and adds the tables the Mac game reads from files, as names; its `look.js` repeats the grass and chooses between its sizes. Its title page
+is drawn on the finished picture, by going first in `overlay`, and its BBC picture fills only part of the screen, so it goes to the backdrop as `field`.
+
 Fortress is the example of `place` and `bloom.widest`, and Snapper of the maze. Some of Fortress's pages have no backdrop, and its `Join.swift` has those drawn plainly even in Hi-Res.
 
 ## Differences from the Mac

@@ -108,7 +108,7 @@ as it is: a stand-in for Core Graphics makes a list of what it draws, and `paint
 - `take()`, if it needs parts of another file, such as `main.swift`: it copies them out with `sed`. The build stops if they no longer fit.
 - `FILES`: the files and folders the game reads, which are packed as they are.
 - `FONTS`: the fonts it writes with, each with `:` and any characters it needs beyond the usual ones. Their letters are drawn large on
-  this Mac and packed, so the web needs no fonts. Small letters are thickened as macOS does it, by amounts measured with Menlo.
+  this Mac and packed, so the web needs no fonts. Small letters are thickened as macOS does it, by amounts measured with Menlo, and large ones by moving their edges out.
 
 `Join.swift` has a class that conforms to `PaintedGame` (see `Sources/Painted/Game/WebMain.swift`) and does what the Mac game's window does.
 
@@ -132,11 +132,18 @@ The other painted games show the rest:
 - **Aviator** does the same for its bridge, town, hills and trees. Its two large textures go straight from the page to WebGL. Its `shaders.js` has
   `depth`, as things a long way off need the finest depth there is. Its `Export.swift` lays out the models to pack smaller, and `game.sh` names
   the sums that need more than 32 bits.
+- **Revs** has a loop on a thread of its own, which sleeps between frames. A page has one thread, which must not sleep, so `THREAD=yes` has binaryen's
+  asyncify change the program: when the loop sleeps, everything it is in the middle of is lifted off the stack, and put back when it is time to wake.
+  `Sources/Painted/Threads` stands in for `Thread`, and `Join.swift` calls `Thread.webRun()` in each of the page's frames. `AWAKE` can name functions that never
+  sleep, to leave them as they are if that makes the game too slow; Revs doesn't need it. `FETCHES` is an address that the page may fetch from, which goes in the
+  site's security policy: its `look.js` fetches the original game's files the first time, with the player's say-so, checks them and keeps them in the browser.
+  It is also the example of lettering whose letters have their own widths (Arial, Helvetica Neue): `FONTS` packs those with the pairs that sit closer together.
 
 The stand-in covers what these games draw: lines, paths, rectangles, ellipses, gradients, clipping, turned and blurred pictures, and lettering.
 Shuffling an array gives the same order as on the Mac. In `test.mjs` a game can say that it has no title pages, rumble or `F8` for the
 controller, that a controller can't start it (`padStarts`), that it uses the number keys itself (`numberKeys`), which button pauses it
 (`padPause`, or `false` if none does), what pauses it from the keyboard (`pause`), which key carries on (`resume`), and which makes a noise (`noise`).
+`begin` starts a game where `Space` alone doesn't, and `storage` is what the page is to find in its storage the first time.
 
 ## Differences from the Mac
 
@@ -146,8 +153,9 @@ controller, that a controller can't start it (`padStarts`), that it uses the num
   and `1` to `4` are Imogen's forms. In Manic Miner all ten are for walking, jumping and the cheat,
   in Starship Command they are for its dampers and options, and in Elite all ten choose its pages and views, as on the Mac.
   In Sentinel `-` and `=` set the aiming speed, and the digits type secret codes and choose objects in the lab. In Aviator `=` is right rudder.
+  In Revs all ten are for the menus, the wings and the BBC's `Shift` and a digit, as on the Mac.
 - On Windows and Linux `Ctrl+W` closes the tab, and no page can stop it. In games that use `Ctrl`, don't steer with `W` as well there.
   In those games other letters go to the game while it is being played, even with `Ctrl` held. Everywhere else `Ctrl` with a letter
-  is the browser's, except Imogen's `Ctrl+S` and `Ctrl+L`, and the `Ctrl+P` and `Ctrl+F` of Elite, Sentinel and Aviator.
+  is the browser's, except Imogen's `Ctrl+S` and `Ctrl+L`, and the `Ctrl+P` and `Ctrl+F` of Elite, Sentinel and Aviator, and the `Ctrl+F` of Revs.
 - The reverb is a close imitation of the Mac's.
 - A controller has no battery warning, light bar colours or trigger resistance.

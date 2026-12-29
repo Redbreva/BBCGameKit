@@ -142,7 +142,7 @@ public final class SKLabelNode: SKNode {
     fileprivate override func draw(_ c: CGContext) {
         guard let text, !text.isEmpty, let colour = fontColor else { return }
         c.setAllowsFontSmoothing(false)
-        c.text(text, font, colour.cgColor, x: frame.minX - position.x, baseline: verticalAlignmentMode == .center ? -fontSize * SKLabelNode.middle : 0)
+        c.text(text, font, colour.cgColor, x: frame.minX - position.x, baseline: verticalAlignmentMode == .center ? -fontSize * SKLabelNode.middle : 0, nearest: true)
     }
 }
 

@@ -38,12 +38,16 @@ for name in given("files") {
 // covering 40% more, from which the page mixes the thickening that macOS gives small letters.
 // Characters past the usual ones can follow the font's name and a colon.
 for entry in given("fonts") {
-    let named = entry.split(separator: ":", maxSplits: 1).map(String.init), name = named[0], others = named.count > 1 ? Array(named[1].unicodeScalars) : []
-    let em: CGFloat = 96, w = 96, h = 144, left = 16, base = 112, columns = 16, first = 32, usual = 95
-    let characters = (0..<usual).map { UnicodeScalar(first + $0)! } + others, count = characters.count
-    let weights: [String: NSFont.Weight] = ["Regular": .regular, "Bold": .bold]
+    let named = entry.split(separator: ":", maxSplits: 1).map(String.init), name = named[0], more = named.count > 1 ? Array(named[1].unicodeScalars) : []
+    let em: CGFloat = 96
+    let weights: [String: NSFont.Weight] = ["Regular": .regular, "Semibold": .semibold, "Bold": .bold]
     let font = name.hasPrefix("MonospacedSystem-") ? NSFont.monospacedSystemFont(ofSize: em, weight: weights[String(name.split(separator: "-")[1])]!)
         : NSFont(name: name, size: em)!
+    func width(_ s: String) -> Double { CTLineGetTypographicBounds(CTLineCreateWithAttributedString(NSAttributedString(string: s, attributes: [.font: font])), nil, nil, nil) / em }
+    // If its letters have widths of their own, only the space counts as a usual one.
+    let even = width("i") == width("W"), usual = even ? 95 : 1, others = (even ? [] : (33..<127).map { UnicodeScalar($0)! }) + more
+    let w = even ? 96 : 144, h = 144, left = 16, base = 112, columns = 16, first = 32
+    let characters = (0..<usual).map { UnicodeScalar(first + $0)! } + others, count = characters.count
     let rows = (count + columns - 1) / columns, W = w * columns, H = h * rows
     func letters(_ stroke: Double) -> [UInt8] {
       var pixels = [UInt8](repeating: 0, count: W * H)
@@ -66,9 +70,17 @@ for entry in given("fonts") {
         let middle = (thin + thick) / 2
         if ink(letters(middle)) < ink(plain) * 1.4 { thin = middle } else { thick = middle }
     }
-    lines.append("M \(name) \(font.maximumAdvancement.width / em) \(font.ascender / em) \(-font.descender / em) "
+    lines.append("M \(name) \(even ? font.maximumAdvancement.width / em : width(" ")) \(font.ascender / em) \(-font.descender / em) "
         + "\(Int(em)) \(w) \(h) \(left) \(base) \(columns) \(first) \(usual) \(put(Data(plain + letters(thick))))"
-        + others.map { " \($0.value):\(CTLineGetTypographicBounds(CTLineCreateWithAttributedString(NSAttributedString(string: String($0), attributes: [.font: font])), nil, nil, nil) / em)" }.joined())
+        + others.map { " \($0.value):\(width(String($0)))" }.joined())
+    if even { continue }
+    // And how much closer or further apart some pairs of them sit
+    var pairs = ""
+    for a in characters { for b in characters {
+        let closer = width(String(a) + String(b)) - width(String(a)) - width(String(b))
+        if abs(closer) > 1e-6 { pairs += " \(a.value)-\(b.value):\(closer)" }
+    } }
+    if !pairs.isEmpty { lines.append("K \(name)" + pairs) }
 }
 
 // Letters with widths of their own, for a game that draws them into its own memory: the same as above, with how closely each pair of
@@ -78,13 +90,19 @@ for entry in given("glyphs") {
     let p = entry.split(separator: ":", maxSplits: 2).map(String.init), sizes = p[1].split(separator: ",").map { Double($0)! }
     let characters = (32..<127).map { UnicodeScalar($0)! } + (p.count > 2 ? Array(p[2].unicodeScalars) : [])
     let em: CGFloat = 96, w = 144, h = 144, left = 16, base = 112, columns = 16, rows = (characters.count + columns - 1) / columns, W = w * columns, H = h * rows
-    func font(_ size: Double) -> CTFont { CTFontCreateWithName(p[0] as CFString, size, nil) }
+    // The system font has other shapes and distances at each size, so its come from the first of the sizes.
+    let system = p[0] == "MonospacedDigitSystem-Bold", measured = system ? sizes[0] : 1000
+    func font(_ size: Double) -> CTFont {
+        guard system else { return CTFontCreateWithName(p[0] as CFString, size, nil) }
+        let f = NSFont.monospacedDigitSystemFont(ofSize: size, weight: .bold) as CTFont
+        return CTFontCreateWithFontDescriptor(CTFontDescriptorCreateCopyWithAttributes(CTFontCopyFontDescriptor(f), [kCTFontOpticalSizeAttribute: sizes[0]] as CFDictionary), size, nil)
+    }
     func line(_ s: String, _ f: CTFont, stroke: Double = 0) -> CTLine {
         CTLineCreateWithAttributedString(CFAttributedStringCreate(nil, s as CFString, [kCTFontAttributeName: f, kCTForegroundColorFromContextAttributeName: kCFBooleanTrue!,
             kCTStrokeWidthAttributeName: -stroke] as CFDictionary))
     }
-    let large = font(1000)
-    func width(_ s: String) -> Double { CTLineGetTypographicBounds(line(s, large), nil, nil, nil) / 1000 }
+    let large = font(measured)
+    func width(_ s: String) -> Double { CTLineGetTypographicBounds(line(s, large), nil, nil, nil) / measured }
     var ascent: CGFloat = 0, descent: CGFloat = 0, leading: CGFloat = 0
     _ = CTLineGetTypographicBounds(line("A", large), &ascent, &descent, &leading)
     let strings = characters.map { String($0) }, widths = strings.map(width)
@@ -132,7 +150,7 @@ for entry in given("glyphs") {
             return String(format: "%.4f", max(drawn(true) / drawn(false) - 1, 0) / 0.4)
         }.joined(separator: ",")
     }
-    lines.append("G \(p[0]) \(ascent / 1000) \(descent / 1000) \(em) \(w) \(h) \(left) \(base) \(columns) "
+    lines.append("G \(p[0]) \(ascent / measured) \(descent / measured) \(em) \(w) \(h) \(left) \(base) \(columns) "
         + "\(put(numbers.withUnsafeBytes { Data($0) } + Data(plain + sheet(thick)))) \(characters.map { String($0.value) }.joined(separator: ",")) " + mixes.joined(separator: " "))
 }
 

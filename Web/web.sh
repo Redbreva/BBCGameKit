@@ -75,6 +75,7 @@ cp "$KIT_WEB"/Sources/AppleShims/*.swift "$TO/AppleShims/"
 if [[ "${KIND:-}" == painted ]]; then
   cp "$KIT_WEB"/Sources/Painted/Shims/*.swift "$TO/AppleShims/"
   [[ ! -f "$WEB/shaders.js" ]] || cp "$KIT_WEB"/Sources/Painted/Metal/*.swift "$TO/AppleShims/"          # for one that also draws in 3D
+  [[ -z "${THREAD:-}" ]] || cp "$KIT_WEB"/Sources/Painted/Threads/*.swift "$TO/AppleShims/"              # for one with a thread of its own
   cp "$KIT_WEB"/Sources/Painted/Game/*.swift "${JOIN:-$WEB/Join.swift}" "$APP/"
 else
   cp "$KIT_WEB"/Sources/Game/*.swift "$WEB/Join.swift" "$APP/"
@@ -144,11 +145,14 @@ if [[ "${KIND:-}" == painted && -f "$BUILD/pictures.bin" ]]; then
 fi
 
 # ---- The program, made smaller by binaryen.
-wasm() { "$SWIFT" build -c release --swift-sdk "$SDK" --package-path "$BUILD/package" --scratch-path "$BUILD/.build" ${=SIMD:+-Xcc -msimd128} "$@"; }
+wasm() { "$SWIFT" build -c release --swift-sdk "$SDK" --package-path "$BUILD/package" --scratch-path "$BUILD/.build" ${=SIMD:+-Xcc -msimd128} ${=THREAD:+-Xlinker --export=__stack_pointer} "$@"; }
 wasm
 cp "$(wasm --show-bin-path)/${MODULE}Web.wasm" "$BUILD/$ID.wasm"
 [[ -x "$TOOLS/node_modules/.bin/wasm-opt" ]] || npm install --silent --no-fund --no-audit --prefix "$TOOLS" binaryen
-"$TOOLS/node_modules/.bin/wasm-opt" -O3 --enable-bulk-memory --enable-sign-ext --enable-nontrapping-float-to-int --enable-mutable-globals --enable-multivalue --enable-reference-types --strip-debug --strip-producers ${SIMD:+--enable-simd} "$BUILD/$ID.wasm" -o "$BUILD/$ID.opt.wasm"
+# A thread's sleep has to be able to stop everything that may be going on at the time: asyncify adds that to every function that could be.
+SLEEPS=()
+[[ -z "${THREAD:-}" ]] || SLEEPS=(--asyncify --pass-arg=asyncify-imports@env.js_wait ${AWAKE:+--pass-arg=asyncify-removelist@$AWAKE} -O3)
+"$TOOLS/node_modules/.bin/wasm-opt" -O3 $SLEEPS --enable-bulk-memory --enable-sign-ext --enable-nontrapping-float-to-int --enable-mutable-globals --enable-multivalue --enable-reference-types --strip-debug --strip-producers ${SIMD:+--enable-simd} "$BUILD/$ID.wasm" -o "$BUILD/$ID.opt.wasm"
 gzip -9 -n -c "$BUILD/$ID.opt.wasm" > "$SITE/$ID.bin"
 
 # ---- The page. ?v=BUILD becomes a mark made from the contents, so browsers fetch new files after a change and keep old ones.
@@ -160,7 +164,7 @@ V=$(cat "$KIT_WEB"/page/* "${RENDER[@]:1}" "${SCENES[@]}" "$WEB/look.js" "${LAYE
 for f in "$KIT_WEB"/page/{game,speaker}.js "${RENDER[-1]}" "${SCENES[@]}" "$WEB/look.js"; do sed -e "s/?v=BUILD/?v=$V/g" -e "s/HAS_PICTURES/$PICTURED/" -e "s/HAS_SCENES/$HAS_SCENES/" "$f" > "$SITE/${f:t}"; done
 grep -qs 'contains(\.control)' "$FROM/Input.swift" && ctrl=' data-ctrl' || ctrl=''       # whether Ctrl is a key in this game
 sed -e "s/?v=BUILD/?v=$V/g" -e "s/CTRL_KEY/$ctrl/" -e "s/GAME_ID/$ID/g" -e "s/GAME/$NAME/g" "$KIT_WEB/page/index.html" > "$SITE/index.html"
-cp "$KIT_WEB/page/htaccess" "$SITE/.htaccess"
+sed "s|connect-src 'self'|&${FETCHES:+ $FETCHES}|" "$KIT_WEB/page/htaccess" > "$SITE/.htaccess"          # FETCHES: another site a game reads something from
 for f in ${NOTICES:-}; do cp "$GAME/$f" "$SITE/$f.txt"; done        # licences that must go with the game
 echo "Build $V"
 ls -lA "$SITE"

@@ -35,6 +35,7 @@ extension CGRect {
 public struct CGAffineTransform: Equatable, Sendable {
     public var a = 1.0, b = 0.0, c = 0.0, d = 1.0, tx = 0.0, ty = 0.0
     public init() {}
+    public init(scaleX: CGFloat, y: CGFloat) { a = scaleX; d = y }
     public static let identity = CGAffineTransform()
     func translated(_ x: CGFloat, _ y: CGFloat) -> CGAffineTransform {
         var t = self
@@ -77,6 +78,7 @@ public struct NSColor: Equatable, Sendable {
     public init(srgbRed r: CGFloat, green g: CGFloat, blue b: CGFloat, alpha a: CGFloat) { cgColor = CGColor(srgbRed: r, green: g, blue: b, alpha: a) }
     public init(calibratedRed r: CGFloat, green g: CGFloat, blue b: CGFloat, alpha a: CGFloat) { self.init(srgbRed: r, green: g, blue: b, alpha: a) }
     public init(red r: CGFloat, green g: CGFloat, blue b: CGFloat, alpha a: CGFloat) { self.init(srgbRed: r, green: g, blue: b, alpha: a) }
+    public init(calibratedWhite w: CGFloat, alpha a: CGFloat) { self.init(white: w, alpha: a) }
     public init(white w: CGFloat, alpha a: CGFloat) { self.init(srgbRed: w, green: w, blue: w, alpha: a) }
     public func withAlphaComponent(_ a: CGFloat) -> NSColor {
         NSColor(srgbRed: CGFloat(cgColor.r), green: CGFloat(cgColor.g), blue: CGFloat(cgColor.b), alpha: a)
@@ -90,6 +92,8 @@ public struct NSColor: Equatable, Sendable {
     public static let black = NSColor(white: 0, alpha: 1)
     public static let clear = NSColor(white: 0, alpha: 0)
     public static let systemOrange = NSColor(srgbRed: 1, green: 0.624, blue: 0.039, alpha: 1)
+    public static let systemYellow = NSColor(srgbRed: 1, green: 0.839, blue: 0.039, alpha: 1)
+    public static let systemGray = NSColor(srgbRed: 0.596, green: 0.596, blue: 0.616, alpha: 1)
     public static let systemGreen = NSColor(srgbRed: 0.188, green: 0.820, blue: 0.345, alpha: 1)
 }
 
@@ -267,7 +271,7 @@ public enum CGPathDrawingMode: Sendable { case fill, stroke, fillStroke }
 
 public final class CGContext {
     /// There are three kinds. The page's own; a sheet of its own size, which becomes a picture; and the game's own memory, which can only
-    /// be given a picture's pixels or a line of lettering.
+    /// be given a picture's pixels, a line of lettering or a box with round corners.
     enum Kind { case page, sheet(clear: Bool), memory(UnsafeMutablePointer<UInt8>) }
     let kind: Kind
     public let width: Int, height: Int
@@ -283,7 +287,7 @@ public final class CGContext {
     public var textMatrix = CGAffineTransform.identity
     public var textPosition = CGPoint.zero
     public private(set) var ctm = CGAffineTransform.identity
-    private var smooths = true, fill = CGColor.black
+    private var smooths = true, fill = CGColor.black, stroke = CGColor.black, lineWidth = 1.0, thickens = true
     private var saved: [(CGAffineTransform, Bool, CGColor)] = []
 
     public init() { kind = .page; width = 0; height = 0 }
@@ -351,8 +355,9 @@ public final class CGContext {
 
     public func setFillColor(_ c: CGColor) { fill = c; put(6, c) }
     public func setFillColor(red: CGFloat, green: CGFloat, blue: CGFloat, alpha: CGFloat) { setFillColor(CGColor(srgbRed: red, green: green, blue: blue, alpha: alpha)) }
-    public func setStrokeColor(_ c: CGColor) { put(7, c) }
-    public func setLineWidth(_ w: CGFloat) { put(8, w) }
+    public func setStrokeColor(_ c: CGColor) { stroke = c; put(7, c) }
+    public func setStrokeColor(red: CGFloat, green: CGFloat, blue: CGFloat, alpha: CGFloat) { setStrokeColor(CGColor(srgbRed: red, green: green, blue: blue, alpha: alpha)) }
+    public func setLineWidth(_ w: CGFloat) { lineWidth = w; put(8, w) }
     public func setLineCap(_ c: CGLineCap) { put(9, c.rawValue) }
     public func setLineJoin(_ j: CGLineJoin) { put(31, j.rawValue) }
     public func setAlpha(_ a: CGFloat) { put(32, a) }
@@ -365,8 +370,10 @@ public final class CGContext {
     /// A sheet starts clear and is only copied to once, so copying is no different.
     public func setBlendMode(_: CGBlendMode) {}
     public func setAllowsFontSmoothing(_ on: Bool) { smooths = on }
-    public func setShouldSmoothFonts(_: Bool) {}
+    /// Only in the game's own memory: on the page, setAllowsFontSmoothing says.
+    public func setShouldSmoothFonts(_ on: Bool) { thickens = on }
     public func setShouldAntialias(_: Bool) {}
+    public func setAllowsAntialiasing(_: Bool) {}
 
     public func beginPath() { list.append(11) }
     public func move(to p: CGPoint) { put(12, p.x, p.y) }
@@ -378,9 +385,36 @@ public final class CGContext {
         list.append(clockwise ? 1 : 0)
     }
     public func closePath() { list.append(17) }
-    public func addPath(_ p: CGPath) { list += p.list }
-    public func fillPath() { list.append(18) }
-    public func strokePath() { list.append(19) }
+    public func addPath(_ p: CGPath) { if case .memory = kind { box = p.list } else { list += p.list } }
+    public func addLines(between p: [CGPoint]) { for (i, q) in p.enumerated() { if i == 0 { move(to: q) } else { addLine(to: q) } } }
+    public func strokeLineSegments(between p: [CGPoint]) {
+        beginPath()
+        for i in stride(from: 0, to: p.count - 1, by: 2) { move(to: p[i]); addLine(to: p[i + 1]) }
+        strokePath()
+    }
+    public func fillPath() { if case .memory(let to) = kind { paintBox(to, fill, line: nil) } else { list.append(18) } }
+    public func strokePath() { if case .memory(let to) = kind { paintBox(to, stroke, line: lineWidth) } else { list.append(19) } }
+
+    private var box: [Int32] = []
+    /// The box last added, filled or drawn round, over what is in the game's memory: how much of each pixel it covers is worked out from how
+    /// far the pixel's middle is from the edge.
+    private func paintBox(_ to: UnsafeMutablePointer<UInt8>, _ c: CGColor, line: CGFloat?) {
+        guard box.count == 6, box[0] == 15 else { fatalError("can't draw that there") }
+        let v = box[1...].map { CGFloat(Float(bitPattern: UInt32(bitPattern: $0))) }
+        let p = ctm.applied(CGPoint(x: v[0], y: v[1])), q = ctm.applied(CGPoint(x: v[0] + v[2], y: v[1] + v[3])), r = v[4]
+        let (cx, cy, across, up) = ((p.x + q.x) / 2, (p.y + q.y) / 2, abs(q.x - p.x) / 2 - r, abs(q.y - p.y) / 2 - r), out = r + (line ?? 0) + 1
+        for y in max(0, Int(cy - up - out))..<min(height, Int(cy + up + out) + 1) {
+            for x in max(0, Int(cx - across - out))..<min(width, Int(cx + across + out) + 1) {
+                let dx = abs(CGFloat(x) + 0.5 - cx) - across, dy = abs(CGFloat(y) + 0.5 - cy) - up
+                let far = min(max(dx, dy), 0) + (max(dx, 0) * max(dx, 0) + max(dy, 0) * max(dy, 0)).squareRoot() - r
+                let covers = Float(min(max(0.5 - (line.map { abs(far) - $0 / 2 } ?? far), 0), 1)) * c.a
+                if covers <= 0 { continue }
+                let i = ((height - 1 - y) * width + x) * 4
+                for (n, ink) in [c.r, c.g, c.b, 1].enumerated() { to[i + n] = UInt8(min((ink * covers * 255 + Float(to[i + n]) * (1 - covers)).rounded(), 255)) }
+            }
+        }
+        box = []
+    }
     public func drawPath(using m: CGPathDrawingMode) { list.append(m == .fill ? 18 : m == .stroke ? 19 : 34) }
     public func fill(_ r: CGRect) { put(21, r.minX, r.minY, r.width, r.height) }
     public func stroke(_ r: CGRect) { beginPath(); addRect(r); strokePath() }
@@ -413,14 +447,19 @@ public final class CGContext {
         list += [Int32(i.corner.x), Int32(i.corner.y), Int32(i.width), Int32(i.height)]
     }
 
-    func text(_ s: String, _ font: NSFont, _ c: CGColor, x: CGFloat, baseline: CGFloat) {
+    /// own: whether the colour is the lettering's own. In the game's memory, one without is drawn in the fill colour.
+    /// nearest: SpriteKit's lettering sits on the nearest whole pixel; Core Graphics' on the next one down the page.
+    func text(_ s: String, _ font: NSFont, _ c: CGColor, x: CGFloat, baseline: CGFloat, own: Bool = true, nearest: Bool = false) {
         if case .memory(let to) = kind {
-            WebGlyphs.draw(s, font, fill, into: to, width, height, x: x, baseline: baseline)
+            let p = ctm.applied(CGPoint(x: x, y: baseline))
+            WebGlyphs.draw(s, font, own ? c : fill, into: to, width, height, x: p.x, baseline: p.y, smooth: thickens)
             return
         }
-        put(23, CGFloat(font.pointSize), x, baseline, smooths ? 1 : 0, CGFloat(c.r), CGFloat(c.g), CGFloat(c.b), CGFloat(c.a))
-        list += [Int32(font.face.number), Int32(s.unicodeScalars.count)]
-        for u in s.unicodeScalars { list.append(Int32(u.value)) }
+        for (letters, at) in font.face.parts(s) {
+            put(23, CGFloat(font.pointSize), x + at * font.pointSize, baseline, (smooths ? 1 : 0) + (nearest ? 2 : 0), CGFloat(c.r), CGFloat(c.g), CGFloat(c.b), CGFloat(c.a))
+            list += [Int32(font.face.number), Int32(letters.count)]
+            for u in letters { list.append(Int32(u)) }
+        }
     }
 }
 

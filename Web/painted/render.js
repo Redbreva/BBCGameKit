@@ -110,6 +110,38 @@ export function makeRenderer(canvas, art) {
     fonts[n] = { cover: new Uint8Array(buffer, at, size * 2).slice(), W, size, em, w, h, left, base, columns, letters };
   }
 
+  // Large letters are thickened by moving their edges out, as the Mac does: in those, a little of the thicker letters mixed in would show as a
+  // pale edge. A slight blur of the plain letters tells how far each pixel is from an edge. The answer is how much is covered with the edges
+  // moved, by as much as covers what `more` of the thicker letters would add.
+  const LARGE = 40;
+  function edgesMoved(f, more) {
+    const { cover, W, size } = f;
+    if (!f.soft) {
+      const across = new Float32Array(size);
+      let added = 0, edges = 0;
+      f.soft = new Uint8Array(size);
+      for (let p = 0; p < size; p++) {
+        const v = cover[p], x = p % W;
+        across[p] = x < 2 || x > W - 3 ? v : (cover[p - 2] + cover[p + 2] + 4 * (cover[p - 1] + cover[p + 1]) + 6 * v) / 16;
+        added += cover[p + size] - v;
+        if (x > 0 && x < W - 1 && p >= W && p < size - W) edges += Math.hypot(cover[p + 1] - cover[p - 1], cover[p + W] - cover[p - W]) / 2;
+      }
+      for (let p = 0; p < size; p++) f.soft[p] = p < W * 2 || p >= size - W * 2 ? across[p] :
+        Math.round((across[p - W * 2] + across[p + W * 2] + 4 * (across[p - W] + across[p + W]) + 6 * across[p]) / 16);
+      f.thick = added / edges;
+    }
+    // How far from the edge each value is: the blur is a bell curve one pixel wide.
+    const out = new Float32Array(256), far = 4;
+    let below = 0, i = 0;
+    for (let d = -far; d <= far && i < 256; d += 0.01) {
+      below += Math.exp(-d * d / 2) * 0.01 / Math.sqrt(2 * Math.PI);
+      while (i < 256 && i / 255 <= below) out[i++] = Math.min(Math.max(d + 0.5 + more * f.thick, 0), 1) * 255;
+    }
+    while (i < 256) out[i++] = 255;
+    out[0] = 0;
+    return out;
+  }
+
   // macOS thickens letters: more for bright ones than dark, in five steps, and by no more than so many pixels when they are large.
   // The numbers were measured on macOS 27 with Menlo. The answer is how much of the thicker letters, which cover 40% more, to mix in.
   function thickening(px, r, g, b) {
@@ -143,6 +175,7 @@ export function makeRenderer(canvas, art) {
     t = sheet(Math.ceil(wide * px + pad * 2) + 1, up + Math.ceil((f.h - f.base) * s) + 1);
     Object.assign(t, { pad, up });
     const g = t.getContext('2d'), total = new Float32Array(t.width * t.height), rows = shares(f.h, s, up - f.base * s);
+    const moved = px >= LARGE && more > 0 ? edgesMoved(f, more) : null;
     let pen = 0;
     letters.forEach(([at, advance]) => {
       const x0 = pad + fx + pen * px - f.left * s;
@@ -154,7 +187,7 @@ export function makeRenderer(canvas, art) {
         if (x < 0 || x >= t.width) continue;
         for (let y = 0; y < f.h; y++) {
           let v = 0;
-          for (const [k, share] of xs) { const p = from + y * f.W + k; v += share * (f.cover[p] * (1 - more) + f.cover[p + f.size] * more); }
+          for (const [k, share] of xs) { const p = from + y * f.W + k; v += share * (moved ? moved[f.soft[p]] : f.cover[p] * (1 - more) + f.cover[p + f.size] * more); }
           line[y] = v;
         }
         for (const [y, ys] of rows) {
@@ -174,7 +207,7 @@ export function makeRenderer(canvas, art) {
   function text(n, size, x, y, smooths, [r, g, b, a], codes) {
     const m = c.getTransform(), f = fonts[n];
     if (Math.abs(m.b) > 1e-6 || Math.abs(m.c) > 1e-6) {        // turned, so the word is drawn upright and laid at that angle
-      const k = Math.hypot(m.a, m.b), way = Math.sign(m.a * m.d - m.b * m.c), t = word(f, n, size * k, [r, g, b, a], smooths ? thickening(size * k, r, g, b) : 0, 0, codes);
+      const k = Math.hypot(m.a, m.b), way = Math.sign(m.a * m.d - m.b * m.c), t = word(f, n, size * k, [r, g, b, a], smooths & 1 ? thickening(size * k, r, g, b) : 0, 0, codes);
       c.save();
       c.setTransform(m.a / k, m.b / k, m.c / k * way, m.d / k * way, m.e + x * m.a + y * m.c, m.f + x * m.b + y * m.d);
       c.imageSmoothingEnabled = true;
@@ -183,17 +216,41 @@ export function makeRenderer(canvas, art) {
       return;
     }
     const px = size * m.a;
-    const X = Math.round((m.e + x * m.a) * 4) / 4, Y = Math.round(m.f + y * m.d);        // as the Mac does
-    const t = word(f, n, px, [r, g, b, a], smooths ? thickening(px, r, g, b) : 0, X - Math.floor(X), codes);
+    const X = Math.round((m.e + x * m.a) * 4) / 4, v = m.f + y * m.d, Y = smooths & 2 ? Math.round(v) : Math.ceil(v - 0.01);        // as the Mac does
+    const t = word(f, n, px, [r, g, b, a], smooths & 1 ? thickening(px, r, g, b) : 0, X - Math.floor(X), codes);
     c.save();
     c.setTransform(1, 0, 0, 1, 0, 0);
     c.drawImage(t, Math.floor(X) - t.pad, Y - t.up);
     c.restore();
   }
 
-  // ask: 1 for the block of files, 2 for a picture's pixels, whose number comes next, 3 for whether it can draw in 3D.
+  // ---- A game's own thread, if it has one (Sources/Painted/Threads): run() carries on with it until it sleeps, which it does by calling
+  // wait(). What asyncify has added to the game lifts its calls off the stack there, and run() has them put back.
+  const thread = { asleep: false, stack: 0, lifted: 0, began: 0 }, LONG = 12;        // ms
+  function run(buffer, at) {
+    const g = window.webGame.game, [stack, lifted, end] = new Int32Array(buffer, at, 3), page = g.__stack_pointer.value;
+    g.__stack_pointer.value = thread.asleep ? thread.stack : stack;
+    thread.lifted = lifted;
+    thread.began = performance.now();
+    if (thread.asleep) g.asyncify_start_rewind(lifted); else new Int32Array(buffer, lifted, 2).set([lifted + 8, end]);
+    thread.asleep = false;
+    g.thread_body();
+    if (thread.asleep) g.asyncify_stop_unwind();
+    g.__stack_pointer.value = page;
+  }
+  function wait(already) {
+    const g = window.webGame.game;
+    if (g.asyncify_get_state() === 2) { g.asyncify_stop_rewind(); return; }        // just woken
+    if (already && performance.now() - thread.began < LONG) return;
+    thread.asleep = true;
+    thread.stack = g.__stack_pointer.value;
+    g.asyncify_start_unwind(thread.lifted);
+  }
+
+  // ask: 1 for the block of files, 2 for a picture's pixels, whose number comes next, 3 for whether it can draw in 3D, 4 to run the thread.
   function draw(buffer, [[at, count], [number]], ask) {
     if (ask === 1) { new Uint8Array(buffer, at, count).set(files.subarray(0, count)); files = null; return; }
+    if (ask === 4) { run(buffer, at); return; }
     if (ask === 2) {
       const p = pictures.get(number), s = sheet(p.width, p.height), g = s.getContext('2d', { willReadFrequently: true });
       g.drawImage(p, 0, 0);
@@ -308,5 +365,5 @@ export function makeRenderer(canvas, art) {
     g.game_paste(b.length);
   });
   document.addEventListener('fullscreenchange', () => window.webGame?.game.game_fullscreen(document.fullscreenElement ? 1 : 0));
-  return { draw, scenes };
+  return { draw, scenes, wait };
 }

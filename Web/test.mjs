@@ -57,6 +57,8 @@ try {
   session = (await send('Target.attachToTarget', { targetId, flatten: true })).sessionId;
   await send('Runtime.enable');
   await send('Page.enable');
+  // What the page is to find in its storage the first time, in a game that would otherwise ask for it.
+  if (own.storage) await send('Page.addScriptToEvaluateOnNewDocument', { source: `if (location.protocol !== 'about:' && !localStorage.length) for (const [k, v] of ${JSON.stringify(await own.storage())}) localStorage.setItem(k, v)` });
   await send('Emulation.setDeviceMetricsOverride', { width: 1024, height: 832, deviceScaleFactor: 2, mobile: false });
   const js = async expression => {
     const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true, userGesture: true });
@@ -104,9 +106,9 @@ try {
   // 2. A real game, on the keyboard, in real time.
   await open();
   await js('window.testHold = false');
-  await tap('Space', ' ');
+  if (own.begin) await js(own.begin); else await tap('Space', ' ');
   await sleep(400);
-  check('Space starts a game', (await state()).phase !== 0);
+  check(own.begin ? 'a game starts' : 'Space starts a game', (await state()).phase !== 0);
   await sleep(2500);
   let x0, x1;
   for (let tries = 0; tries < 3; tries++) {        // the ship may be hit just then
@@ -188,7 +190,7 @@ try {
 
   // 5. Speed, in Hi-Res with the title running, then in play.
   if ((await state()).display === 2) await tap('F12', 'F12');
-  await tap('F1', 'F1');
+  if (own.begin) await js(own.begin); else await tap('F1', 'F1');
   await sleep(1500);
   await js('Object.assign(webGame.stats, { frames: 0, work: 0, worst: 0 })');
   await key(...FIRE, true); await sleep(6000); await key(...FIRE, false);
@@ -229,7 +231,7 @@ try {
   await click(512, 400);
   check('with JOYSTICK a click does not start a game', (await state()).phase === 0);
   const press = async b => { await js('pad.buttons[' + b + '].value = 1'); await sleep(120); await js('pad.buttons[' + b + '].value = 0'); await sleep(120); };
-  if (own.padStarts === false) await tap('Space', ' ');
+  if (own.padStarts === false) { if (own.begin) await js(own.begin); else await tap('Space', ' '); }
   else { await press(0); check('the controller starts a game', (await state()).phase !== 0); }
   await sleep(2600);
   if (own.steady) await js(own.steady);

@@ -23,12 +23,40 @@ final class WebFonts {
         offset = Int(f[13])!
         others = f[14...].map { let p = $0.split(separator: ":"); return (UInt32(p[0])!, CGFloat(String(p[1]))!) }
     }
+    /// How much closer or further apart some pairs of letters sit, for a font whose letters have widths of their own.
+    private var pairs: [UInt64: CGFloat] = [:]
+    /// K name, then the pairs as code-code:distance.
+    static func addPairs(_ f: [String]) {
+        all.first { $0.name == f[1] }?.pairs = Dictionary(uniqueKeysWithValues: f[2...].map {
+            let p = $0.split(separator: ":"), c = p[0].split(separator: "-").map { UInt64($0)! }
+            return (c[0] << 21 | c[1], CGFloat(String(p[1]))!)
+        })
+    }
+    /// The parts of a line whose letters are all at their usual distances, and where each starts, as a part of the font's size.
+    func parts(_ s: String) -> [(letters: [UInt32], at: CGFloat)] {
+        guard !pairs.isEmpty else { return [(s.unicodeScalars.map(\.value), 0)] }
+        var out: [(letters: [UInt32], at: CGFloat)] = [], x = 0.0, last: UInt32 = 0
+        for u in s.unicodeScalars {
+            let closer = pairs[UInt64(last) << 21 | UInt64(u.value)]
+            x += closer ?? 0
+            if closer != nil || out.isEmpty { out.append(([], x)) }
+            out[out.count - 1].letters.append(u.value)
+            x += widths[u.value] ?? advance
+            last = u.value
+        }
+        return out
+    }
+    private lazy var widths = Dictionary(others.map { ($0.code, $0.advance) }, uniquingKeysWith: { a, _ in a })
     var forPage: [Int32] {
         [Int32(number), wasmAddress(WebFiles.block + offset), Int32(bitPattern: Float(advance).bitPattern)] + more + [Int32(others.count)]
             + others.flatMap { [Int32($0.code), Int32(bitPattern: Float($0.advance).bitPattern)] }
     }
     func width(_ s: String) -> CGFloat {
-        others.isEmpty ? CGFloat(s.unicodeScalars.count) * advance : s.unicodeScalars.reduce(0) { t, u in t + (others.first { $0.code == u.value }?.advance ?? advance) }
+        if !pairs.isEmpty {
+            guard let last = parts(s).last else { return 0 }
+            return last.letters.reduce(last.at) { $0 + (widths[$1] ?? advance) }
+        }
+        return others.isEmpty ? CGFloat(s.unicodeScalars.count) * advance : s.unicodeScalars.reduce(0) { t, u in t + (others.first { $0.code == u.value }?.advance ?? advance) }
     }
     static func named(_ n: String) -> WebFonts? { all.first { $0.name == n } }
 
@@ -56,7 +84,7 @@ final class WebFonts {
 }
 
 public final class NSFont {
-    public struct Weight: Sendable { let name: String; public static let regular = Weight(name: "Regular"), bold = Weight(name: "Bold") }
+    public struct Weight: Sendable { let name: String; public static let regular = Weight(name: "Regular"), semibold = Weight(name: "Semibold"), bold = Weight(name: "Bold") }
     let name: String
     public let pointSize: CGFloat
     private let onPage: WebFonts?
@@ -76,6 +104,9 @@ public final class NSFont {
 public typealias CTFont = NSFont
 public func CTFontCreateWithName(_ n: CFString, _ size: CGFloat, _: UnsafePointer<CGAffineTransform>?) -> CTFont { NSFont(n, WebFonts.named(n), size) }
 
+public func CTFontGetAscent(_ f: CTFont) -> CGFloat { f.face.ascent * f.pointSize }
+public func CTFontGetDescent(_ f: CTFont) -> CGFloat { f.face.descent * f.pointSize }
+
 public let kCTFontAttributeName: CFString = "NSFont"
 public let kCTForegroundColorAttributeName: CFString = "CTForegroundColor"
 public let kCTForegroundColorFromContextAttributeName: CFString = "CTForegroundColorFromContext"
@@ -88,11 +119,13 @@ public final class NSAttributedString {
         public static let font = Key(kCTFontAttributeName), foregroundColor = Key("NSColor")
     }
     public let string: String
-    let font: NSFont, color: CGColor
+    let font: NSFont, color: CGColor, hasColor: Bool
     public init(string: String, attributes: [Key: Any]) {
         self.string = string
         font = attributes[.font] as? NSFont ?? .monospacedSystemFont(ofSize: 12, weight: .regular)
-        color = (attributes[.foregroundColor] as? NSColor)?.cgColor ?? attributes[Key(kCTForegroundColorAttributeName)] as? CGColor ?? .black
+        let given = (attributes[.foregroundColor] as? NSColor)?.cgColor ?? attributes[Key(kCTForegroundColorAttributeName)] as? CGColor
+        color = given ?? .black
+        hasColor = given != nil
     }
     // The Mac sets lines a whole number of points high, with the baseline a whole number down.
     private var ascent: CGFloat { (font.face.ascent * font.pointSize).rounded() }
@@ -129,7 +162,9 @@ public func CTLineGetTypographicBounds(_ l: CTLine, _ ascent: UnsafeMutablePoint
     leading?.pointee = 0
     return l.font.face.width(l.string) * size
 }
-public func CTLineDraw(_ l: CTLine, _ c: CGContext) { c.text(l.string, l.font, l.color, x: c.textPosition.x, baseline: c.textPosition.y) }
+public func CTLineDraw(_ l: CTLine, _ c: CGContext) {
+    c.text(l.string, l.font, l.color, x: c.textPosition.x, baseline: c.textPosition.y, own: l.hasColor)
+}
 
 /// A font whose letters have widths of their own, for a game's own memory.
 final class WebGlyphs {
@@ -181,11 +216,12 @@ final class WebGlyphs {
     }
 
     /// Into premultiplied red, green, blue and alpha, top row first.
-    static func draw(_ s: String, _ font: NSFont, _ c: CGColor, into out: UnsafeMutablePointer<UInt8>, _ width: Int, _ height: Int, x: CGFloat, baseline: CGFloat) {
+    static func draw(_ s: String, _ font: NSFont, _ c: CGColor, into out: UnsafeMutablePointer<UInt8>, _ width: Int, _ height: Int, x: CGFloat, baseline: CGFloat,
+                     smooth: Bool) {
         guard let g = all[font.name], let mixes = g.mixes[font.pointSize] else { fatalError("no lettering \(font.name) at \(font.pointSize): see GLYPHS in game.sh") }
         func line(_ v: Float) -> Float { v <= 0.04045 ? v / 12.92 : powf((v + 0.055) / 1.055, 2.4) }
-        let light = 0.2126 * line(c.r) + 0.7152 * line(c.g) + 0.0722 * line(c.b), more = mixes[[0.1, 0.38, 0.55, 0.86].filter { light > $0 }.count]
-        let k = font.pointSize / g.em, rows = g.shares(g.h, k, CGFloat(height) - baseline.rounded() - CGFloat(g.base) * k), W = g.w * g.columns
+        let light = 0.2126 * line(c.r) + 0.7152 * line(c.g) + 0.0722 * line(c.b), more = smooth ? mixes[[0.1, 0.38, 0.55, 0.86].filter { light > $0 }.count] : 0
+        let k = font.pointSize / g.em, rows = g.shares(g.h, k, CGFloat(height) - (baseline + 0.01).rounded(.down) - CGFloat(g.base) * k), W = g.w * g.columns
         var total = [Float](repeating: 0, count: width * height), column = [Float](repeating: 0, count: g.h)
         for (i, px) in g.places(s).at where i > 0 {
             let start = ((x + px * font.pointSize) * 4).rounded() / 4, from = i % g.columns * g.w + i / g.columns * g.h * W
@@ -204,8 +240,9 @@ final class WebGlyphs {
         }
         let ink = [c.r, c.g, c.b]
         for (i, v) in total.enumerated() where v >= 0.5 {
-            for n in 0..<3 { out[i * 4 + n] = UInt8((ink[n] * v).rounded()) }
-            out[i * 4 + 3] = UInt8(v.rounded())
+            let under = 1 - v / 255        // how much shows of what is there already
+            for n in 0..<3 { out[i * 4 + n] = UInt8(min((ink[n] * v + Float(out[i * 4 + n]) * under).rounded(), 255)) }
+            out[i * 4 + 3] = UInt8((v + Float(out[i * 4 + 3]) * under).rounded())
         }
     }
 }

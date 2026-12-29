@@ -28,6 +28,7 @@ const env = {
   js_draw: (w, wn, h, hn, o, on, s, sn, u) => renderer.draw(memory.buffer, [[w, wn], [h, hn], [o, on], [s, sn]], u),
   js_field: (p, w, h) => renderer.setField(new Float32Array(memory.buffer, p, w * h * 4), w, h),
   js_screen: (p, w, h) => renderer.setScreen(bytes(p, w * h * 4), w, h),
+  js_wait: already => renderer.wait(already),        // for a game with a thread of its own
   js_fullscreen: () => {
     if (document.fullscreenElement) document.exitFullscreen();
     else document.documentElement.requestFullscreen?.().catch(() => {});

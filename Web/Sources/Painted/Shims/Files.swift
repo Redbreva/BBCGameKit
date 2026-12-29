@@ -21,6 +21,7 @@ public enum WebFiles {
             switch f[0] {
             case "F": index[f[3...].joined(separator: " ")] = (Int(f[1])!, Int(f[2])!)
             case "M": WebFonts.add(f)
+            case "K": WebFonts.addPairs(f)
             case "G": WebGlyphs.add(f)
             case "I":
                 let w = Int(f[1])!, h = Int(f[2])!
@@ -83,7 +84,97 @@ extension JSONDecoder {
     public func decode<T: Decodable>(_ t: T.Type, from b: Bytes) throws -> T { try decode(t, from: Data(text: String(decoding: b.bytes, as: UTF8.self))) }
 }
 
-public final class NSNumber { public let intValue: Int; init(_ v: Int) { intValue = v } }
+public final class NSNumber {
+    public let doubleValue: Double
+    public var intValue: Int { Int(doubleValue) }
+    public var int64Value: Int64 { Int64(doubleValue) }
+    public init(value: Double) { doubleValue = value }
+    public init(value: Int) { doubleValue = Double(value) }
+    convenience init(_ v: Int) { self.init(value: v) }
+}
+/// Lists, dictionaries, numbers and text from JSON, quickly: a game may read hundreds of thousands of numbers.
+public enum JSONSerialization {
+    public static func jsonObject(with d: Bytes) throws -> Any {
+        try (d.bytes + [0]).withUnsafeBufferPointer { b in
+            var i = 0
+            func space() { while b[i] == 32 || (9...13).contains(b[i]) { i += 1 } }
+            func eat(_ c: UInt8) -> Bool { space(); if b[i] == c { i += 1; return true }; return false }
+            func text() throws -> String {
+                guard eat(34) else { throw WebFileError() }
+                var s: [UInt8] = []
+                func four() throws -> UInt32 {
+                    var n: UInt32 = 0
+                    for _ in 0..<4 {
+                        guard let d = Character(UnicodeScalar(b[i])).hexDigitValue else { throw WebFileError() }
+                        n = n << 4 | UInt32(d)
+                        i += 1
+                    }
+                    return n
+                }
+                while b[i] != 34 {
+                    if b[i] == 0 { throw WebFileError() }
+                    if b[i] != 92 { s.append(b[i]); i += 1; continue }
+                    i += 2
+                    switch b[i - 1] {
+                    case 34, 47, 92: s.append(b[i - 1])
+                    case 98: s.append(8)
+                    case 102: s.append(12)
+                    case 110: s.append(10)
+                    case 114: s.append(13)
+                    case 116: s.append(9)
+                    case 117:
+                        var n = try four()
+                        if (0xD800..<0xDC00).contains(n), b[i] == 92, b[i + 1] == 117 { i += 2; n = 0x10000 + (n - 0xD800) << 10 + (try four() &- 0xDC00) }
+                        s += Array(String(Character(UnicodeScalar(n) ?? "\u{FFFD}")).utf8)
+                    default: throw WebFileError()
+                    }
+                }
+                i += 1
+                return String(decoding: s, as: UTF8.self)
+            }
+            func number() throws -> NSNumber {
+                let start = i, minus = b[i] == 45
+                var whole = 0.0, digits = 0, places = 0, exact = true
+                if minus { i += 1 }
+                while (48...57).contains(b[i]) { whole = whole * 10 + Double(b[i] - 48); digits += 1; i += 1 }
+                if b[i] == 46 { i += 1; while (48...57).contains(b[i]) { whole = whole * 10 + Double(b[i] - 48); digits += 1; places += 1; i += 1 } }
+                if b[i] == 69 || b[i] == 101 { exact = false; i += 1; while (48...57).contains(b[i]) || b[i] == 43 || b[i] == 45 { i += 1 } }
+                guard digits > 0 else { throw WebFileError() }
+                if exact, digits <= 15 {        // both of these are exact, so what is left is rounded once
+                    var tens = 1.0
+                    for _ in 0..<places { tens *= 10 }
+                    return NSNumber(value: (minus ? -whole : whole) / tens)
+                }
+                return NSNumber(value: Double(String(decoding: b[start..<i], as: UTF8.self)) ?? 0)
+            }
+            func value() throws -> Any {
+                space()
+                switch b[i] {
+                case 123:
+                    i += 1
+                    var o: [String: Any] = [:]
+                    if eat(125) { return o }
+                    repeat { let k = try text(); guard eat(58) else { throw WebFileError() }; o[k] = try value() } while eat(44)
+                    guard eat(125) else { throw WebFileError() }
+                    return o
+                case 91:
+                    i += 1
+                    var a: [Any] = []
+                    if eat(93) { return a }
+                    repeat { a.append(try value()) } while eat(44)
+                    guard eat(93) else { throw WebFileError() }
+                    return a
+                case 34: return try text()
+                case 116: i += 4; return true
+                case 102: i += 5; return false
+                case 110: i += 4; return Any?.none as Any
+                default: return try number()
+                }
+            }
+            return try value()
+        }
+    }
+}
 extension ObjCBool: ExpressibleByBooleanLiteral {
     public init(booleanLiteral: Bool) { self.init() }
     public var boolValue: Bool { false }

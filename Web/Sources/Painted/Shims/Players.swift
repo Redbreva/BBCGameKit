@@ -87,6 +87,14 @@ public struct DispatchTime {
     public static func now() -> DispatchTime { DispatchTime(after: 0) }
     public static func + (t: DispatchTime, s: Double) -> DispatchTime { DispatchTime(after: t.after + s) }
 }
+/// The page has drawn a frame before the game starts another, so there is never anything to wait for.
+public final class DispatchSemaphore { public init(value: Int) {}; public func wait() {}; public func signal() {} }
+public struct os_unfair_lock { public init() {} }
+public typealias os_unfair_lock_s = os_unfair_lock
+public func os_unfair_lock_lock(_: inout os_unfair_lock) {}
+public func os_unfair_lock_unlock(_: inout os_unfair_lock) {}
+public typealias CFTimeInterval = Double
+
 /// Everything happens on the page's one thread, in turn.
 public final class DispatchQueue {
     public enum QoS { case userInitiated, userInteractive, utility, background }

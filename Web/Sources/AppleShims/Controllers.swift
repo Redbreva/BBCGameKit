@@ -60,7 +60,13 @@ public final class GCDeviceBattery {
 }
 public final class GCDeviceHaptics {
     public enum Locality { case `default`, handles }
-    public func createEngine(withLocality: Locality) -> CHHapticEngine? { CHHapticEngine() }
+    /// -1 for the second controller, whose rumbles the page is asked for with their length below nothing.
+    var way: Float = 1
+    public func createEngine(withLocality: Locality) -> CHHapticEngine? {
+        let e = CHHapticEngine()
+        e.way = way
+        return e
+    }
 }
 
 public final class GCController: Equatable {
@@ -76,20 +82,27 @@ public final class GCController: Equatable {
 
     nonisolated(unsafe) static var connected: GCController?
     public nonisolated(unsafe) static var shouldMonitorBackgroundEvents = false
-    public static func controllers() -> [GCController] { connected.map { [$0] } ?? [] }
+    /// A second player's, in games for two. The game's Join.swift has to ask the page for it: see readPad in page/game.js.
+    nonisolated(unsafe) static var second: GCController?
+    public static func controllers() -> [GCController] { [connected, second].compactMap { $0 } }
     public static var current: GCController? { connected }
     public static func startWirelessControllerDiscovery(completionHandler: (() -> Void)?) {}
 
     init(name: String, pad: GCExtendedGamepad) { vendorName = name; extendedGamepad = pad; physicalInputProfile = pad }
 
     /// kind: 0 none, 1 PlayStation, 2 Xbox, 3 other.
-    public static func webConnect(kind: Int32) {
+    private static func made(_ kind: Int32) -> GCController? {
         switch kind {
-        case 0: connected = nil
-        case 1: connected = GCController(name: "DualSense", pad: GCDualSenseGamepad())
-        case 2: connected = GCController(name: "Xbox", pad: GCXboxGamepad())
-        default: connected = GCController(name: "Controller", pad: GCExtendedGamepad())
+        case 0: return nil
+        case 1: return GCController(name: "DualSense", pad: GCDualSenseGamepad())
+        case 2: return GCController(name: "Xbox", pad: GCXboxGamepad())
+        default: return GCController(name: "Controller", pad: GCExtendedGamepad())
         }
+    }
+    public static func webConnectSecond(kind: Int32) { second = made(kind); second?.haptics?.way = -1 }
+    public static func webUpdateSecond(_ v: UnsafePointer<Float>) { second?.extendedGamepad?.update(v) }
+    public static func webConnect(kind: Int32) {
+        connected = made(kind)
         NotificationCenter.default.post(name: kind == 0 ? .GCControllerDidDisconnect : .GCControllerDidConnect)
     }
     public static func webUpdate(_ v: UnsafePointer<Float>) { connected?.extendedGamepad?.update(v) }
@@ -130,12 +143,13 @@ public final class CHHapticPattern {
 }
 public class CHHapticPatternPlayer {
     let pattern: CHHapticPattern
+    var way: Float = 1
     init(_ p: CHHapticPattern) { pattern = p }
     public func start(atTime: TimeInterval) throws {
         let strong = pattern.events.map { $0.value(.hapticIntensity) * (1 - 0.6 * $0.value(.hapticSharpness)) }.max() ?? 0
         let weak = pattern.events.map { $0.value(.hapticIntensity) * $0.value(.hapticSharpness) }.max() ?? 0
         let end = pattern.events.map { $0.time + max(0.04, $0.duration) }.max() ?? 0
-        js_rumble(min(1, strong), min(1, weak), Float(end * 1000))
+        js_rumble(min(1, strong), min(1, weak), Float(end * 1000) * way)
     }
 }
 /// The games' continuous engine rumble, which the web version leaves out.
@@ -145,10 +159,15 @@ public final class CHHapticAdvancedPatternPlayer: CHHapticPatternPlayer {
     public func sendParameters(_: [CHHapticDynamicParameter], atTime: TimeInterval) throws {}
 }
 public final class CHHapticEngine {
+    var way: Float = 1
     public var isAutoShutdownEnabled = false
     public var resetHandler: () -> Void = {}
     public func start() throws {}
     public func stop(completionHandler: ((Error?) -> Void)? = nil) {}
-    public func makePlayer(with p: CHHapticPattern) throws -> CHHapticPatternPlayer { CHHapticPatternPlayer(p) }
+    public func makePlayer(with p: CHHapticPattern) throws -> CHHapticPatternPlayer {
+        let player = CHHapticPatternPlayer(p)
+        player.way = way
+        return player
+    }
     public func makeAdvancedPlayer(with p: CHHapticPattern) throws -> CHHapticAdvancedPatternPlayer { CHHapticAdvancedPatternPlayer(p) }
 }

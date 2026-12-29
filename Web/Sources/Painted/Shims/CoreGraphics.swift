@@ -65,8 +65,14 @@ public struct CGColor: Equatable, Sendable {
     public init(srgbRed r: CGFloat, green g: CGFloat, blue b: CGFloat, alpha a: CGFloat) {
         self.r = Float(r); self.g = Float(g); self.b = Float(b); self.a = Float(a)
     }
-    public init(red r: CGFloat, green g: CGFloat, blue b: CGFloat, alpha a: CGFloat) { self.init(srgbRed: r, green: g, blue: b, alpha: a) }
-    public init(gray v: CGFloat, alpha a: CGFloat) { self.init(srgbRed: v, green: v, blue: v, alpha: a) }
+    /// Apple's Generic RGB, as on a Mac: its gamma is 1.8, and its red, green and blue are not quite sRGB's.
+    public init(red r: CGFloat, green g: CGFloat, blue b: CGFloat, alpha a: CGFloat) {
+        let (x, y, z) = (pow(r, 1.8), pow(g, 1.8), pow(b, 1.8))
+        func s(_ l: CGFloat) -> CGFloat { l <= 0.0031308 ? max(0, l * 12.92) : min(1, 1.055 * pow(l, 1 / 2.4) - 0.055) }
+        self.init(srgbRed: s(1.02524 * x - 0.02655 * y + 0.0013 * z), green: s(0.0194 * x + 0.94801 * y + 0.03259 * z),
+                  blue: s(1.0032 * z - 0.00176 * x - 0.00143 * y), alpha: a)
+    }
+    public init(gray v: CGFloat, alpha a: CGFloat) { self.init(red: v, green: v, blue: v, alpha: a) }
     public func copy(alpha: CGFloat) -> CGColor? { CGColor(srgbRed: CGFloat(r), green: CGFloat(g), blue: CGFloat(b), alpha: alpha) }
     public static let black = CGColor(gray: 0, alpha: 1)
     public static let white = CGColor(gray: 1, alpha: 1)
@@ -76,9 +82,9 @@ public struct NSColor: Equatable, Sendable {
     public let cgColor: CGColor
     public init?(cgColor: CGColor) { self.cgColor = cgColor }
     public init(srgbRed r: CGFloat, green g: CGFloat, blue b: CGFloat, alpha a: CGFloat) { cgColor = CGColor(srgbRed: r, green: g, blue: b, alpha: a) }
-    public init(calibratedRed r: CGFloat, green g: CGFloat, blue b: CGFloat, alpha a: CGFloat) { self.init(srgbRed: r, green: g, blue: b, alpha: a) }
+    public init(calibratedRed r: CGFloat, green g: CGFloat, blue b: CGFloat, alpha a: CGFloat) { cgColor = CGColor(red: r, green: g, blue: b, alpha: a) }
     public init(red r: CGFloat, green g: CGFloat, blue b: CGFloat, alpha a: CGFloat) { self.init(srgbRed: r, green: g, blue: b, alpha: a) }
-    public init(calibratedWhite w: CGFloat, alpha a: CGFloat) { self.init(white: w, alpha: a) }
+    public init(calibratedWhite w: CGFloat, alpha a: CGFloat) { cgColor = CGColor(gray: w, alpha: a) }
     public init(white w: CGFloat, alpha a: CGFloat) { self.init(srgbRed: w, green: w, blue: w, alpha: a) }
     public func withAlphaComponent(_ a: CGFloat) -> NSColor {
         NSColor(srgbRed: CGFloat(cgColor.r), green: CGFloat(cgColor.g), blue: CGFloat(cgColor.b), alpha: a)

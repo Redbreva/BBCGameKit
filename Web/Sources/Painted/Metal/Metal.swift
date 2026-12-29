@@ -2,7 +2,11 @@
 // What a command buffer is told is written down as a list, which the page draws with WebGL (painted/metal.js). The shaders are the
 // game's own, put into WebGL's language by hand in its Web folder (shaders.js), under the same names. Only what the games call is here.
 
-public enum MTLPixelFormat: Int32, Sendable { case rgba8Unorm, rgba8Unorm_srgb, depth32Float }
+public enum MTLPixelFormat: Int32, Sendable {
+    case rgba8Unorm, rgba8Unorm_srgb, depth32Float
+    /// The game never sees which way round the page keeps them.
+    public static let bgra8Unorm_srgb = MTLPixelFormat.rgba8Unorm_srgb
+}
 public enum MTLCompareFunction: Int32, Sendable { case never, less, equal, lessEqual, greater, notEqual, greaterEqual, always }
 public enum MTLStorageMode: Sendable { case shared, `private`, memoryless }
 public struct MTLResourceOptions: Sendable { public static let storageModeShared = MTLResourceOptions() }
@@ -14,10 +18,24 @@ public enum MTLIndexType: Sendable { case uint32 }
 public enum MTLDepthClipMode: Sendable { case clip, clamp }
 /// Their numbers are WebGL's.
 public enum MTLBlendFactor: Int32, Sendable { case zero = 0, one = 1, sourceAlpha = 0x302, oneMinusSourceAlpha = 0x303 }
+public enum MTLBlendOperation: Sendable { case add }
+public enum MTLSamplerMinMagFilter: Sendable { case nearest, linear }
+public enum MTLSamplerAddressMode: Sendable { case clampToEdge }
 public enum MTLGPUFamily: Sendable { case apple1 }
 public enum MTLCommandBufferStatus: Sendable { case notEnqueued, completed }
 public struct MTLOrigin: Sendable { public init() {} }
 public struct MTLSize: Sendable { public init(width: Int, height: Int, depth: Int) {} }
+public struct MTLRegion: Sendable { let width: Int, height: Int }
+/// The games always fill the whole of a texture.
+public func MTLRegionMake2D(_: Int, _: Int, _ w: Int, _ h: Int) -> MTLRegion { MTLRegion(width: w, height: h) }
+public struct MTLViewport: Sendable {
+    let x: Double, y: Double, w: Double, h: Double
+    public init(originX: Double, originY: Double, width: Double, height: Double, znear: Double, zfar: Double) { x = originX; y = originY; w = width; h = height }
+}
+public struct MTLScissorRect: Sendable {
+    let x: Int, y: Int, w: Int, h: Int
+    public init(x: Int, y: Int, width: Int, height: Int) { self.x = x; self.y = y; w = width; h = height }
+}
 public struct MTLTextureUsage: OptionSet, Sendable {
     public let rawValue: Int
     public init(rawValue: Int) { self.rawValue = rawValue }
@@ -28,13 +46,16 @@ private func bits(_ v: Float) -> Int32 { Int32(bitPattern: v.bitPattern) }
 
 // MARK: Things made once
 
-/// Memory the page copies the first time it is used. One made with no contents is only ever given a picture, which stays on the page.
+/// Memory the page copies the first time it is used. One made with no contents is for the game to write in, and the page looks at it afresh
+/// each time; or, if it is large, only ever to be given a picture, which stays on the page, so it has no memory.
 public final class MTLBuffer: Held {
     public let length: Int
+    let rewritten: Bool
     private let memory: UnsafeMutableRawPointer
     init(_ bytes: UnsafeRawPointer?, _ n: Int) {
         length = n
-        memory = UnsafeMutableRawPointer.allocate(byteCount: bytes == nil ? 1 : max(n, 1), alignment: 16)
+        rewritten = bytes == nil
+        memory = UnsafeMutableRawPointer.allocate(byteCount: bytes == nil && n > 1 << 20 ? 1 : max(n, 1), alignment: 16)
         if let bytes { memory.copyMemory(from: bytes, byteCount: n) }
     }
     deinit { memory.deallocate(); pictures[memory] = nil }
@@ -56,10 +77,14 @@ public final class MTLTextureDescriptor {
 public final class MTLTexture: Held {
     public let width: Int, height: Int
     private let format: MTLPixelFormat, samples: Int, levels: Int
-    private var picture: Int32 = 0
+    private var picture: Int32 = 0, keeps: Held?
+    /// What it is to be filled with before it is next drawn from: a picture, or a copy of the game's own memory.
+    fileprivate enum Fill { case picture, memory(MTLBuffer) }
+    fileprivate var fill: Fill?
     init(_ d: MTLTextureDescriptor) { width = d.width; height = d.height; format = d.pixelFormat; samples = d.sampleCount; levels = d.mipmapLevelCount }
     /// Fills it with a picture the page has unpacked, and its smaller copies with that made smaller. The game's own way goes through its memory.
-    public func webFill(_ i: CGImage) { picture = i.id }
+    public func webFill(_ i: CGImage) { picture = i.id; keeps = i.held; fill = .picture }
+    public func replace(region r: MTLRegion, mipmapLevel: Int, withBytes b: UnsafeRawPointer, bytesPerRow n: Int) { fill = .memory(MTLBuffer(b, n * r.height)) }
     static let none = [Int32](repeating: 0, count: 7)
     var list: [Int32] { [id, format.rawValue, Int32(width), Int32(height), Int32(samples), picture, Int32(levels)] }
 }
@@ -73,6 +98,13 @@ public final class MTLDepthStencilState {
     init(_ d: MTLDepthStencilDescriptor) { list = [d.depthCompareFunction.rawValue, d.isDepthWriteEnabled ? 1 : 0] }
 }
 
+public final class MTLSamplerDescriptor {
+    public var minFilter = MTLSamplerMinMagFilter.nearest, magFilter = MTLSamplerMinMagFilter.nearest
+    public var sAddressMode = MTLSamplerAddressMode.clampToEdge, tAddressMode = MTLSamplerAddressMode.clampToEdge
+    public init() {}
+}
+public final class MTLSamplerState { let smooth: Bool; init(_ d: MTLSamplerDescriptor) { smooth = d.minFilter == .linear } }
+
 public final class MTLFunction { let name: String; init(_ n: String) { name = n } }
 public final class MTLLibrary { public func makeFunction(name: String) -> MTLFunction? { MTLFunction(name) } }
 /// The games draw on one picture at a time. On the Mac these may be nil, but never are.
@@ -80,6 +112,7 @@ public struct MTLAttachments<A> { let one: A; public subscript(_: Int) -> A! { o
 public final class MTLRenderPipelineColorAttachmentDescriptor {
     public var pixelFormat = MTLPixelFormat.rgba8Unorm, isBlendingEnabled = false, sourceRGBBlendFactor = MTLBlendFactor.one, destinationRGBBlendFactor = MTLBlendFactor.zero
     public var sourceAlphaBlendFactor = MTLBlendFactor.one, destinationAlphaBlendFactor = MTLBlendFactor.zero
+    public var rgbBlendOperation = MTLBlendOperation.add, alphaBlendOperation = MTLBlendOperation.add
 }
 public final class MTLRenderPipelineDescriptor {
     public var vertexFunction: MTLFunction?, fragmentFunction: MTLFunction?, depthAttachmentPixelFormat = MTLPixelFormat.depth32Float, rasterSampleCount = 1
@@ -107,6 +140,7 @@ public final class MTLDevice {
     public func makeBuffer(length: Int, options: MTLResourceOptions) -> MTLBuffer? { MTLBuffer(nil, length) }
     public func makeTexture(descriptor d: MTLTextureDescriptor) -> MTLTexture? { MTLTexture(d) }
     public func makeDepthStencilState(descriptor d: MTLDepthStencilDescriptor) -> MTLDepthStencilState? { MTLDepthStencilState(d) }
+    public func makeSamplerState(descriptor d: MTLSamplerDescriptor) -> MTLSamplerState? { MTLSamplerState(d) }
     public func makeLibrary(source: String, options: Int?) throws -> MTLLibrary { MTLLibrary() }
     public func makeRenderPipelineState(descriptor d: MTLRenderPipelineDescriptor) throws -> MTLRenderPipelineState { MTLRenderPipelineState(d) }
 }
@@ -116,7 +150,6 @@ public final class MTLCommandQueue { public func makeCommandBuffer() -> MTLComma
 
 public final class MTLRenderPassAttachmentDescriptor {
     public var texture: MTLTexture?, resolveTexture: MTLTexture?, loadAction = MTLLoadAction.dontCare, storeAction = MTLStoreAction.dontCare, clearDepth = 1.0
-    /// The page clears to nothing, whatever this says. The games ask for no other.
     public var clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
 }
 public final class MTLRenderPassDescriptor {
@@ -140,6 +173,7 @@ public final class MTLCommandBuffer {
         let c = d.colorAttachments[0]!, z = d.depthAttachment!
         list += [1] + use(c.texture) + use(c.resolveTexture) + use(z.texture)
         list += [c.loadAction == .clear ? 1 : 0, z.loadAction == .clear ? 1 : 0, bits(Float(z.clearDepth))]
+        list += [c.clearColor.red, c.clearColor.green, c.clearColor.blue, c.clearColor.alpha].map { bits(Float($0)) }
         return MTLRenderCommandEncoder(self)
     }
     public func makeBlitCommandEncoder() -> MTLBlitCommandEncoder? { MTLBlitCommandEncoder(self) }
@@ -149,7 +183,11 @@ public final class MTLCommandBuffer {
         CGContext.sheets += [33, Int32(list.count + 3)] + numbers.list + list
         CGContext.sheetsKept += kept + [numbers]
         status = .completed
+        for d in done { d(self) }
+        done = []
     }
+    private var done: [(MTLCommandBuffer) -> Void] = []
+    public func addCompletedHandler(_ d: @escaping (MTLCommandBuffer) -> Void) { done.append(d) }
     public func waitUntilCompleted() {}
 }
 
@@ -170,10 +208,30 @@ public final class MTLRenderCommandEncoder {
     /// The two kinds of shader share what they are given: the games give both the same thing under the same number.
     public func setVertexBytes(_ p: UnsafeRawPointer, length: Int, index: Int) { bytes(p, length, index) }
     public func setFragmentBytes(_ p: UnsafeRawPointer, length: Int, index: Int) { bytes(p, length, index) }
-    public func setVertexBuffer(_ b: MTLBuffer, offset: Int, index: Int) { to.list += [6] + to.use(b) + [Int32(offset)] }
+    public func setVertexBuffer(_ b: MTLBuffer, offset: Int, index: Int) {
+        let l = to.use(b)
+        to.list += b.rewritten ? [15, l[1] + Int32(offset)] : [6] + l + [Int32(offset)]
+    }
+    /// These count from the top of the picture.
+    public func setViewport(_ v: MTLViewport) { to.list += [17] + [v.x, v.y, v.w, v.h].map { Int32($0.rounded()) } }
+    public func setScissorRect(_ r: MTLScissorRect) { to.list += [18, Int32(r.x), Int32(r.y), Int32(r.w), Int32(r.h)] }
+    /// Without one, a texture is smooth if it was filled with a picture.
+    public func setFragmentSamplerState(_ s: MTLSamplerState?, index: Int) { to.list += [13, Int32(index), s.map { $0.smooth ? 2 : 1 } ?? 0] }
     public func setFragmentBuffer(_ b: MTLBuffer, offset: Int, index: Int) { to.list += [7, Int32(index)] + to.use(b) }
-    public func setFragmentTexture(_ t: MTLTexture?, index: Int) { to.list += [8, Int32(index)] + to.use(t) }
+    public func setFragmentTexture(_ t: MTLTexture?, index: Int) {
+        switch t?.fill {
+        case .picture: to.list += [14] + to.use(t) + [0, 0]
+        case .memory(let b): to.list += [14] + to.use(t) + to.use(b)[1...]
+        case nil: break
+        }
+        t?.fill = nil
+        to.list += [8, Int32(index)] + to.use(t)
+    }
     public func drawPrimitives(type: MTLPrimitiveType, vertexStart: Int, vertexCount: Int) { to.list += [9, Int32(vertexStart), Int32(vertexCount)] }
+    /// Each of the things drawn has a vertex of its own numbers, from a buffer that the game rewrites.
+    public func drawPrimitives(type: MTLPrimitiveType, vertexStart: Int, vertexCount: Int, instanceCount: Int, baseInstance: Int = 0) {
+        to.list += [16, Int32(vertexStart), Int32(vertexCount), Int32(instanceCount), Int32(baseInstance)]
+    }
     public func drawIndexedPrimitives(type: MTLPrimitiveType, indexCount: Int, indexType: MTLIndexType, indexBuffer: MTLBuffer, indexBufferOffset: Int,
                                       instanceCount: Int = 1, baseVertex: Int = 0, baseInstance: Int = 0) {
         to.list += [10] + to.use(indexBuffer) + [Int32(indexCount), Int32(indexBufferOffset), Int32(baseVertex)]

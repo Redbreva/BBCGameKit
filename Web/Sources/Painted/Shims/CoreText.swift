@@ -100,6 +100,12 @@ public final class NSFont {
         let n = "MonospacedSystem-" + weight.name
         return NSFont(n, WebFonts.named(n) ?? WebFonts.all.first, s)
     }
+    /// Letters with widths of their own, which differ from size to size, so each size is a font by itself: see FONTS in game.sh.
+    public static func monospacedDigitSystemFont(ofSize s: CGFloat, weight: Weight) -> NSFont {
+        let n = "MonospacedDigitSystem-\(weight.name)@\(Int(s))"
+        return NSFont(n, WebFonts.named(n), s)
+    }
+    public static func systemFont(ofSize s: CGFloat, weight: Weight) -> NSFont { monospacedDigitSystemFont(ofSize: s, weight: weight) }
 }
 public typealias CTFont = NSFont
 public func CTFontCreateWithName(_ n: CFString, _ size: CGFloat, _: UnsafePointer<CGAffineTransform>?) -> CTFont { NSFont(n, WebFonts.named(n), size) }
@@ -112,25 +118,36 @@ public let kCTForegroundColorAttributeName: CFString = "CTForegroundColor"
 public let kCTForegroundColorFromContextAttributeName: CFString = "CTForegroundColorFromContext"
 public let kCFBooleanTrue: Bool? = true
 
+public enum NSTextAlignment: Sendable { case left, right, center }
+public final class NSMutableParagraphStyle { public var alignment = NSTextAlignment.left; public init() {} }
+
 public final class NSAttributedString {
     public struct Key: Hashable, Sendable {
         let name: String
         public init(_ n: String) { name = n }
-        public static let font = Key(kCTFontAttributeName), foregroundColor = Key("NSColor")
+        public static let font = Key(kCTFontAttributeName), foregroundColor = Key("NSColor"), paragraphStyle = Key("NSParagraphStyle")
     }
     public let string: String
     let font: NSFont, color: CGColor, hasColor: Bool
+    private let alignment: NSTextAlignment
     public init(string: String, attributes: [Key: Any]) {
         self.string = string
         font = attributes[.font] as? NSFont ?? .monospacedSystemFont(ofSize: 12, weight: .regular)
         let given = (attributes[.foregroundColor] as? NSColor)?.cgColor ?? attributes[Key(kCTForegroundColorAttributeName)] as? CGColor
         color = given ?? .black
         hasColor = given != nil
+        alignment = (attributes[.paragraphStyle] as? NSMutableParagraphStyle)?.alignment ?? .left
     }
     // The Mac sets lines a whole number of points high, with the baseline a whole number down.
-    private var ascent: CGFloat { (font.face.ascent * font.pointSize).rounded() }
-    public func size() -> CGSize {
-        CGSize(width: font.face.width(string) * font.pointSize, height: ascent + (font.face.descent * font.pointSize).rounded())
+    private var ascent: CGFloat { (font.face.ascent * font.pointSize).rounded() + extra }
+    private var descent: CGFloat { (font.face.descent * font.pointSize).rounded() }
+    /// It puts a fifth more room above a line of Palatino.
+    private var extra: CGFloat { font.name.hasPrefix("Palatino") ? (((font.face.ascent * font.pointSize).rounded() + descent) / 5).rounded() : 0 }
+    public func size() -> CGSize { CGSize(width: font.face.width(string) * font.pointSize, height: ascent + descent) }
+    /// One line, from the top of a box, in a context that isn't flipped.
+    public func draw(in r: CGRect) {
+        let spare = r.width - size().width
+        NSGraphicsContext.current?.cgContext.text(string, font, color, x: r.minX + (alignment == .left ? 0 : alignment == .center ? spare / 2 : spare), baseline: r.maxY - ascent)
     }
     /// p is the top left corner in a flipped context, and the bottom left in any other.
     public func draw(at p: CGPoint) {

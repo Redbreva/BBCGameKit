@@ -2,6 +2,7 @@
 // The game's shaders.js has its shaders, by the names they have on the Mac:
 //   vertex: { name: { code, stride, fields: [[size, type, where in the vertex], ...] } }     field i goes to location i
 //   fragment: { name: code }                                                               '' is for drawing only depth
+//     instanced: true if each vertex there is for the whole of one thing drawn, and not for one of its corners
 //   common: what goes at the start of every one
 //   depth: 'nearest is 1', for a game whose depth runs that way, which loses its fineness on the way through WebGL's -1 to 1. Where the
 //     browser can keep to Metal's 0 to 1, METAL_DEPTH is defined, and the shaders are to leave depth as it is.
@@ -13,12 +14,18 @@ export function makeScenes(shaders) {
   if (!gl) return null;
   const clamp = () => gl.getExtension('EXT_polygon_offset_clamp'), range = () => shaders.depth ? gl.getExtension('EXT_clip_control') : null;
   const start = range() ? '#define METAL_DEPTH\n' : '';
-  let buffers, textures, programs, frames, numbers, vertices, present, lost = false;
+  let buffers, textures, programs, frames, numbers, vertices, present, samplers, fresh, lost = false;
   function reset() {
     buffers = new Map(); textures = new Map(); programs = new Map(); frames = new Map();
     numbers = gl.createBuffer();
     vertices = gl.createVertexArray();
     present = null;
+    fresh = gl.createBuffer();
+    samplers = [gl.NEAREST, gl.LINEAR].map(filter => {
+      const s = gl.createSampler();
+      for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, filter], [gl.TEXTURE_MAG_FILTER, filter], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.samplerParameteri(s, k, v);
+      return s;
+    });
     clamp();
     const r = range();
     r?.clipControlEXT(r.LOWER_LEFT_EXT, r.ZERO_TO_ONE_EXT);
@@ -61,6 +68,12 @@ export function makeScenes(shaders) {
     } else gl.bindBuffer(target, b);
     return b;
   }
+  // A picture's colours are multiplied by how solid each dot is, as Core Graphics gives them to Metal.
+  function pour(picture) {
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, picture);
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+  }
   function texture([id, format, w, h, samples, picture, levels], pictures) {
     if (!id) return null;
     let t = textures.get(id);
@@ -74,9 +87,9 @@ export function makeScenes(shaders) {
       gl.bindTexture(gl.TEXTURE_2D, t.drawn);
       gl.texStorage2D(gl.TEXTURE_2D, levels, FORMATS[format][0], w, h);
       if (picture) {
-        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, pictures.get(picture));
-        gl.generateMipmap(gl.TEXTURE_2D);
-        const finer = gl.getExtension('EXT_texture_filter_anisotropic');
+        pour(pictures.get(picture));
+        if (levels > 1) gl.generateMipmap(gl.TEXTURE_2D);
+        const finer = levels > 1 && gl.getExtension('EXT_texture_filter_anisotropic');
         if (finer) gl.texParameterf(gl.TEXTURE_2D, finer.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(finer.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
       }
       const smooth = format === DEPTH || picture ? gl.LINEAR : gl.NEAREST;
@@ -125,6 +138,7 @@ export function makeScenes(shaders) {
     gl.viewport(0, 0, t.w, t.h);
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.BLEND);
+    gl.disable(gl.SCISSOR_TEST);
     gl.bindVertexArray(null);
     gl.useProgram(present);
     gl.activeTexture(gl.TEXTURE0);
@@ -139,9 +153,9 @@ export function makeScenes(shaders) {
 
   // whole and v are the same list, as whole numbers and as fractions. pictures are the page's own, and finished(id, picture) is told of each made.
   function draw(memory, whole, v, sheet, pictures, finished) {
-    const args = { 1: 24, 3: 2, 4: 3, 5: 3, 6: 4, 7: 4, 8: 8, 9: 2, 10: 6, 11: 0, 12: 8 };
+    const args = { 1: 28, 3: 2, 4: 3, 5: 3, 6: 4, 7: 4, 8: 8, 9: 2, 10: 6, 11: 0, 12: 8, 13: 2, 14: 9, 15: 1, 16: 4, 17: 4, 18: 4 };
     const at = n => whole.subarray(n, n + 7);
-    let i = 3, now = null, shader = null, vertexBuffer = null;
+    let i = 3, now = null, shader = null, vertexBuffer = null, freshAt = 0;
     if (lost || gl.isContextLost()) {        // nothing can be drawn, but the game must have its pictures
       while (i < whole.length) {
         const op = whole[i++];
@@ -154,7 +168,7 @@ export function makeScenes(shaders) {
     gl.bufferData(gl.UNIFORM_BUFFER, new Uint8Array(memory, whole[1], whole[2]), gl.STREAM_DRAW);
     const fields = base => {
       const { stride, fields = [] } = shader.about;
-      if (fields.length) gl.bindBuffer(gl.ARRAY_BUFFER, vertexBuffer);
+      if (fields.length && vertexBuffer) gl.bindBuffer(gl.ARRAY_BUFFER, vertexBuffer);
       fields.forEach(([size, type, offset], n) => gl.vertexAttribPointer(n, size, gl[type], false, stride, base * stride + offset));
     };
     while (i < whole.length) {
@@ -169,9 +183,10 @@ export function makeScenes(shaders) {
           gl.enable(gl.DEPTH_TEST);
           gl.disable(gl.POLYGON_OFFSET_FILL);
           gl.disable(gl.BLEND);
+          gl.disable(gl.SCISSOR_TEST);
           gl.depthMask(true);
           gl.clearDepth(v[a + 23]);
-          gl.clearColor(0, 0, 0, 0);
+          gl.clearColor(...v.subarray(a + 24, a + 28));
           gl.clear((whole[a + 21] ? gl.COLOR_BUFFER_BIT : 0) | (whole[a + 22] ? gl.DEPTH_BUFFER_BIT : 0));
           gl.bindVertexArray(vertices);
           break;
@@ -185,7 +200,7 @@ export function makeScenes(shaders) {
           }
           gl.useProgram(shader.program);
           if (shader.blend.length) { gl.enable(gl.BLEND); gl.blendFuncSeparate(...shader.blend); } else gl.disable(gl.BLEND);
-          for (let n = 0; n < 8; n++) if (n < (shader.about.fields?.length ?? 0)) gl.enableVertexAttribArray(n); else gl.disableVertexAttribArray(n);
+          for (let n = 0; n < 8; n++) if (n < (shader.about.fields?.length ?? 0)) { gl.enableVertexAttribArray(n); gl.vertexAttribDivisor(n, shader.about.instanced ? 1 : 0); } else gl.disableVertexAttribArray(n);
           break;
         }
         case 3: gl.depthFunc(gl.NEVER + whole[a]); gl.depthMask(whole[a + 1] !== 0); break;
@@ -214,6 +229,30 @@ export function makeScenes(shaders) {
             gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
           }
           break;
+        case 13: gl.bindSampler(whole[a], samplers[whole[a + 1] - 1] ?? null); break;
+        case 14: {        // filled again: from the game's memory, or with a picture, which one just made here has already
+          const had = textures.has(whole[a]), t = texture(at(a), pictures), count = whole[a + 8];
+          gl.activeTexture(gl.TEXTURE15);
+          gl.bindTexture(gl.TEXTURE_2D, t.drawn);
+          if (count) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, t.w, t.h, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(memory, whole[a + 7], count));
+          else if (had) pour(pictures.get(whole[a + 5]));
+          break;
+        }
+        case 15: freshAt = whole[a]; break;
+        case 16: {        // only what is to be drawn is copied
+          const [start, corners, things, first] = whole.subarray(a, i), { stride } = shader.about;
+          gl.bindBuffer(gl.ARRAY_BUFFER, fresh);
+          gl.bufferData(gl.ARRAY_BUFFER, new Uint8Array(memory, freshAt + first * stride, things * stride), gl.STREAM_DRAW);
+          vertexBuffer = null;
+          fields(0);
+          gl.drawArraysInstanced(gl.TRIANGLES, start, corners, things);
+          break;
+        }
+        case 17: case 18: {        // WebGL counts them from the bottom
+          const [x, y, w, h] = whole.subarray(a, i), up = (now.colour ?? now.depth).h - y - h;
+          if (op === 17) gl.viewport(x, up, w, h); else { gl.enable(gl.SCISSOR_TEST); gl.scissor(x, up, w, h); }
+          break;
+        }
         case 12: finished(whole[a], show(texture(at(a + 1)), sheet)); break;
         default: throw new Error('no Metal command ' + op);
       }

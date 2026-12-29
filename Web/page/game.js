@@ -23,8 +23,8 @@ const env = {
     return loaded.length;
   },
   js_loaded: p => bytes(p, loaded.length).set(loaded),
-  js_rumble: (strong, weak, ms) => currentPad()?.vibrationActuator
-    ?.playEffect?.('dual-rumble', { duration: ms, strongMagnitude: strong, weakMagnitude: weak })?.catch(() => {}),
+  js_rumble: (strong, weak, ms) => (ms < 0 ? secondPad() : currentPad())?.vibrationActuator        // below nothing is for the second player's
+    ?.playEffect?.('dual-rumble', { duration: Math.abs(ms), strongMagnitude: strong, weakMagnitude: weak })?.catch(() => {}),
   js_draw: (w, wn, h, hn, o, on, s, sn, u) => renderer.draw(memory.buffer, [[w, wn], [h, hn], [o, on], [s, sn]], u),
   js_field: (p, w, h) => renderer.setField(new Float32Array(memory.buffer, p, w * h * 4), w, h),
   js_screen: (p, w, h) => renderer.setScreen(bytes(p, w * h * 4), w, h),
@@ -112,8 +112,26 @@ function mouse(kind, e) {
 
 // ---------------------------------------------------------------- controllers
 
-let padIndex = null;
+let padIndex = null, secondIndex = null;
 const currentPad = () => padIndex === null ? null : navigator.getGamepads()[padIndex];
+const secondPad = () => secondIndex === null ? null : navigator.getGamepads()[secondIndex];
+const padKind = pad => !pad ? 0 : /054c|dualsense|dualshock|playstation/i.test(pad.id) ? 1 : /045e|xbox|xinput/i.test(pad.id) ? 2 : 3;
+// Leaves a controller's readings in the inbox.
+function padReadings(pad) {
+  const v = new Float32Array(memory.buffer, game.inbox_address(), 21);
+  for (let i = 0; i < 17; i++) v[i] = pad.buttons[i]?.value ?? 0;
+  for (let i = 0; i < 4; i++) v[17 + i] = pad.axes[i] ?? 0;
+}
+// A game for two whose Join.swift has pad2_connect and pad2_update is told of a second controller too.
+function readSecond(pads) {
+  let pad = pads.find(p => p.index === secondIndex && p.index !== padIndex);
+  if (!pad) {
+    pad = pads.find(p => p.mapping === 'standard' && p.index !== padIndex) ?? null;
+    const index = pad ? pad.index : null;
+    if (index !== secondIndex) { secondIndex = index; game.pad2_connect(padKind(pad)); }
+  }
+  if (pad) { padReadings(pad); game.pad2_update(); }
+}
 function readPad() {
   const pads = [...(navigator.getGamepads?.() ?? [])].filter(p => p && p.connected);
   let pad = pads.find(p => p.index === padIndex);
@@ -122,13 +140,12 @@ function readPad() {
     const index = pad ? pad.index : null;
     if (index !== padIndex) {
       padIndex = index;
-      game.pad_connect(!pad ? 0 : /054c|dualsense|dualshock|playstation/i.test(pad.id) ? 1 : /045e|xbox|xinput/i.test(pad.id) ? 2 : 3);
+      game.pad_connect(padKind(pad));
     }
   }
+  if (game.pad2_connect) readSecond(pads);
   if (!pad) return;
-  const v = new Float32Array(memory.buffer, game.inbox_address(), 21);
-  for (let i = 0; i < 17; i++) v[i] = pad.buttons[i]?.value ?? 0;
-  for (let i = 0; i < 4; i++) v[17 + i] = pad.axes[i] ?? 0;
+  padReadings(pad);
   game.pad_update();
 }
 

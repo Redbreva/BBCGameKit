@@ -109,8 +109,11 @@ public enum NSEvent {
     }
 }
 
-/// Named by some games' frames; the page clears to black itself.
-public struct MTLClearColor { public init(red: Double, green: Double, blue: Double, alpha: Double) {} }
+/// Named by some games' frames, where the page clears to black itself. A painted game's own 3D scene is cleared to it.
+public struct MTLClearColor {
+    public let red: Double, green: Double, blue: Double, alpha: Double
+    public init(red: Double, green: Double, blue: Double, alpha: Double) { self.red = red; self.green = green; self.blue = blue; self.alpha = alpha }
+}
 
 // MARK: Strings
 

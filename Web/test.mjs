@@ -89,7 +89,9 @@ try {
   check('starts in the BBC picture', (await state()).display === 2);
   say('     first load ' + Math.round(await js('webGame.stats.loadMs')) + ' ms');
   const [setting, hiRes] = own.hiRes ?? ['displayMode', 'i:0'];
-  await js(`window.testHold = true; localStorage.setItem(document.body.dataset.game + '.setting.${setting}', '${hiRes}')`);
+  await js('window.testHold = true');
+  if (setting === 'F12') await js('webGame.game.game_key(111, 1, 0); webGame.step(1/30); webGame.game.game_key(111, 0, 0)');        // it keeps its settings in a file
+  else await js(`localStorage.setItem(document.body.dataset.game + '.setting.${setting}', '${hiRes}')`);
   await open();
   check('remembers Hi-Res', (await state()).display === 0);
   await js('window.testHold = true; for (let i = 0; i < 180; i++) webGame.step(1/60)');

@@ -164,8 +164,8 @@ export function makeRenderer(canvas, art) {
 
   // A word is made once for each size, colour and part of a pixel it starts at, then drawn on whole pixels so that it stays sharp.
   // It is made smaller here, and not by the browser, so that it is as sharp as can be and the same in all of them.
-  function word(f, n, px, rgba, more, fx, codes) {
-    const [r, gr, b, a] = rgba.map(v => Math.round(v * 255)), key = [n, px.toFixed(3), r, gr, b, a, fx, codes.join()].join('|');
+  function word(f, n, px, rgba, more, fx, codes, turned) {
+    const [r, gr, b, a] = rgba.map(v => Math.round(v * 255)), key = [n, px.toFixed(3), r, gr, b, a, fx, codes.join(), turned].join('|');
     let t = words.get(key);
     if (t) return t;
     if (words.size > 1500) words.clear();
@@ -176,9 +176,11 @@ export function makeRenderer(canvas, art) {
     Object.assign(t, { pad, up });
     const g = t.getContext('2d'), total = new Float32Array(t.width * t.height), rows = shares(f.h, s, up - f.base * s);
     const moved = px >= LARGE && more > 0 ? edgesMoved(f, more) : null;
+    // The Mac moves each letter left to the nearest of a few places in a pixel: the larger the letters, the fewer.
+    const places = Math.floor(32 / px) + 1, placed = x => turned ? x : Math.floor(x * places + 0.01) / places;
     let pen = 0;
     letters.forEach(([at, advance]) => {
-      const x0 = pad + fx + pen * px - f.left * s;
+      const x0 = pad + placed(fx + pen * px) - f.left * s;
       pen += advance;
       if (at === 0) return;        // a space
       const from = at % f.columns * f.w + Math.floor(at / f.columns) * f.h * f.W, across = shares(f.w, s, x0);
@@ -207,7 +209,7 @@ export function makeRenderer(canvas, art) {
   function text(n, size, x, y, smooths, [r, g, b, a], codes) {
     const m = c.getTransform(), f = fonts[n];
     if (Math.abs(m.b) > 1e-6 || Math.abs(m.c) > 1e-6) {        // turned, so the word is drawn upright and laid at that angle
-      const k = Math.hypot(m.a, m.b), way = Math.sign(m.a * m.d - m.b * m.c), t = word(f, n, size * k, [r, g, b, a], smooths & 1 ? thickening(size * k, r, g, b) : 0, 0, codes);
+      const k = Math.hypot(m.a, m.b), way = Math.sign(m.a * m.d - m.b * m.c), t = word(f, n, size * k, [r, g, b, a], smooths & 1 ? thickening(size * k, r, g, b) : 0, 0, codes, true);
       c.save();
       c.setTransform(m.a / k, m.b / k, m.c / k * way, m.d / k * way, m.e + x * m.a + y * m.c, m.f + x * m.b + y * m.d);
       c.imageSmoothingEnabled = true;
@@ -216,7 +218,7 @@ export function makeRenderer(canvas, art) {
       return;
     }
     const px = size * m.a;
-    const X = Math.round((m.e + x * m.a) * 4) / 4, v = m.f + y * m.d, Y = smooths & 2 ? Math.round(v) : Math.ceil(v - 0.01);        // as the Mac does
+    const X = Math.round((m.e + x * m.a) * 60) / 60, v = m.f + y * m.d, Y = smooths & 2 ? Math.round(v) : Math.ceil(v - 0.01);        // as the Mac does
     const t = word(f, n, px, [r, g, b, a], smooths & 1 ? thickening(px, r, g, b) : 0, X - Math.floor(X), codes);
     c.save();
     c.setTransform(1, 0, 0, 1, 0, 0);

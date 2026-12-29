@@ -66,6 +66,25 @@ public struct Bytes: Sequence {
         } else { throw WebFileError() }
     }
     public init<S: Sequence>(_ s: S) where S.Element == UInt8 { bytes = [UInt8](s) }
+    public init?(base64Encoded s: String) {
+        var hold: UInt32 = 0, held = 0
+        bytes = []
+        bytes.reserveCapacity(s.utf8.count / 4 * 3)
+        for c in s.utf8 where c != 61 {        // =
+            let six: UInt8
+            switch c {
+            case 65...90: six = c - 65
+            case 97...122: six = c - 71
+            case 48...57: six = c + 4
+            case 43: six = 62
+            case 47: six = 63
+            default: return nil
+            }
+            hold = hold << 6 | UInt32(six)
+            held += 6
+            if held >= 8 { held -= 8; bytes.append(UInt8(truncatingIfNeeded: hold >> UInt32(held))) }
+        }
+    }
     public init<T>(buffer: UnsafeBufferPointer<T>) { bytes = [UInt8](UnsafeRawBufferPointer(buffer)) }
     public func makeIterator() -> IndexingIterator<[UInt8]> { bytes.makeIterator() }
     public func prefix(_ n: Int) -> Bytes { Bytes(bytes.prefix(n)) }

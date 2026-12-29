@@ -36,17 +36,24 @@ for name in given("files") {
 
 // Each font's letters, large, in a grid of cells: how much of each pixel is covered. Then the same again with every stroke thicker,
 // covering 40% more, from which the page mixes the thickening that macOS gives small letters.
-// Characters past the usual ones can follow the font's name and a colon.
+// Characters past the usual ones can follow the font's name and a colon. The system font has other shapes and distances at each size, so
+// one with digits that line up is MonospacedDigitSystem-Bold@15, for that size and no other.
 for entry in given("fonts") {
     let named = entry.split(separator: ":", maxSplits: 1).map(String.init), name = named[0], more = named.count > 1 ? Array(named[1].unicodeScalars) : []
-    let em: CGFloat = 96
+    let sized = name.split(separator: "@").dropFirst().first.map { CGFloat(Double($0)!) }
+    let em = sized.map { $0 * ($0 < 17 ? 4 : $0 < 24 ? 3 : 2) } ?? 96
     let weights: [String: NSFont.Weight] = ["Regular": .regular, "Semibold": .semibold, "Bold": .bold]
-    let font = name.hasPrefix("MonospacedSystem-") ? NSFont.monospacedSystemFont(ofSize: em, weight: weights[String(name.split(separator: "-")[1])]!)
+    func digits(_ size: CGFloat) -> NSFont {
+        let f = NSFont.monospacedDigitSystemFont(ofSize: size, weight: weights[String(name.split { "-@".contains($0) }[1])]!) as CTFont
+        return CTFontCreateWithFontDescriptor(CTFontDescriptorCreateCopyWithAttributes(CTFontCopyFontDescriptor(f), [kCTFontOpticalSizeAttribute: sized!] as CFDictionary), size, nil) as NSFont
+    }
+    let font = sized != nil ? digits(em) : name.hasPrefix("MonospacedSystem-") ? NSFont.monospacedSystemFont(ofSize: em, weight: weights[String(name.split(separator: "-")[1])]!)
         : NSFont(name: name, size: em)!
-    func width(_ s: String) -> Double { CTLineGetTypographicBounds(CTLineCreateWithAttributedString(NSAttributedString(string: s, attributes: [.font: font])), nil, nil, nil) / em }
+    let measured = sized.map(digits) ?? font
+    func width(_ s: String) -> Double { CTLineGetTypographicBounds(CTLineCreateWithAttributedString(NSAttributedString(string: s, attributes: [.font: measured])), nil, nil, nil) / measured.pointSize }
     // If its letters have widths of their own, only the space counts as a usual one.
     let even = width("i") == width("W"), usual = even ? 95 : 1, others = (even ? [] : (33..<127).map { UnicodeScalar($0)! }) + more
-    let w = even ? 96 : 144, h = 144, left = 16, base = 112, columns = 16, first = 32
+    let tall = Int(em) * 3 / 2, w = even ? 96 : tall, h = tall, left = Int(em) / 6, base = Int(em) * 7 / 6, columns = 16, first = 32
     let characters = (0..<usual).map { UnicodeScalar(first + $0)! } + others, count = characters.count
     let rows = (count + columns - 1) / columns, W = w * columns, H = h * rows
     func letters(_ stroke: Double) -> [UInt8] {
@@ -55,6 +62,7 @@ for entry in given("fonts") {
         let c = CGContext(data: p.baseAddress, width: W, height: H, bitsPerComponent: 8, bytesPerRow: W, space: CGColorSpaceCreateDeviceGray(),
                           bitmapInfo: CGImageAlphaInfo.none.rawValue)!
         c.setAllowsFontSmoothing(false)
+        c.setLineJoin(.round)        // or the sharp corners of an M grow spikes
         for i in 0..<count {
             let s = NSAttributedString(string: String(characters[i]), attributes: [.font: font, .foregroundColor: NSColor.white, .strokeWidth: -stroke])
             c.textPosition = CGPoint(x: i % columns * w + left, y: H - (i / columns * h + base))
@@ -78,7 +86,7 @@ for entry in given("fonts") {
     var pairs = ""
     for a in characters { for b in characters {
         let closer = width(String(a) + String(b)) - width(String(a)) - width(String(b))
-        if abs(closer) > 1e-6 { pairs += " \(a.value)-\(b.value):\(closer)" }
+        if abs(closer) > 1e-5 { pairs += String(format: " %d-%d:%.5f", a.value, b.value, closer) }
     } }
     if !pairs.isEmpty { lines.append("K \(name)" + pairs) }
 }

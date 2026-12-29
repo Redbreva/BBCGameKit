@@ -247,6 +247,32 @@ try {
       for (let i = 0; i < 7200 && !window.rumbles; i++) webGame.step(1/60);
       pad.buttons[7].value = 0; webGame.renderer.draw = realDraw; window.testHold = false`);
     check('it rumbles', await js('window.rumbles > 0'));
+    if (own.hums) {                           // an engine that is felt all the time: how to start it and, if it can be, stop it
+      if ((await state()).phase !== 1) { await press(0); await sleep(500); }
+      const h = await js(`(() => { const g = webGame.game, realDraw = webGame.renderer.draw, count = pad.vibrationActuator.playEffect, felt = [];
+        let frame = 0; window.testHold = true; webGame.renderer.draw = () => {};
+        pad.vibrationActuator.playEffect = async (_, e) => { felt.push([frame, Math.round(e.duration), e.strongMagnitude]); };
+        const go = n => { for (let i = 0; i < n; i++) { webGame.step(1 / 60); frame++; } }, tap = b => { pad.buttons[b].value = 1; go(4); pad.buttons[b].value = 0; go(4); };
+        const steady = () => felt.filter(f => f[1] === 250), quiet = n => { go(40); felt.length = 0; go(n); return steady().length; };
+        const gaps = n => { felt.length = 0; let left = 0, out = 0; const from = frame; go(n); for (let f = from, k = 0; f < frame; f++) {
+          while (k < felt.length && felt[k][0] <= f) left = felt[k++][1] / 1000; if (f > from + 7 && left <= 0) out++; left -= 1 / 60; } return out; };
+        const comes = () => { felt.length = 0; for (let i = 0; i < 400 && !steady().length; i++) go(1); return steady().length; };
+        // Again if the ship was shot down just then: it has no engine until the next one comes
+        let alone, one, strength; const tries = [];
+        for (let i = 0; i < 6; i++) { ${own.hums.on}; go(30); const lives = g.test_state(1); comes(); alone = gaps(120); one = steady(); strength = Math.max(0, ...one.map(f => f[2]));
+          tries.push([alone, lives, g.test_state(1)]); if (alone === 0 && one.length > 15) break; }
+        pad.buttons[7].value = 1; const firing = gaps(120), kicks = felt.length - steady().length, among = steady().length; pad.buttons[7].value = 0;
+        const off = ${own.hums.off ? 'true' : 'false'} ? (() => { ${own.hums.off ?? ''}; const n = quiet(60); ${own.hums.on}; return n; })() : 0;
+        go(30); tap(9); const paused = g.test_state(6), held = quiet(60); tap(9); go(30);
+        const back = comes(), key = c => { g.game_key(c, 1, 0); go(3); g.game_key(c, 0, 0); go(3); };      // F8 is for the title page and the pause
+        key(120); key(100); key(122); g.game_key(124, 1, 0); const playing = g.test_state(6) === 0, keys = quiet(60); g.game_key(124, 0, 0);
+        key(120); key(100); key(100); key(122); const again = comes();
+        ${own.hums.off ?? ''}; pad.vibrationActuator.playEffect = count; webGame.renderer.draw = realDraw; window.testHold = false;
+        return { tries, alone, asked: one.length, strength, firing, kicks, among, off, paused, held, back, playing, keys, again, phase: g.test_state(4) }; })()`);
+      check('its engine is felt all the time, faintly', h.asked > 15 && h.alone === 0 && h.strength > 0.03 && h.strength < 0.2, JSON.stringify(h));
+      check('and with the shots', h.kicks > 0 && h.among > 5 && h.firing === 0);
+      check('but not when it is still, paused or played with the keys', h.off === 0 && h.paused === 1 && h.held === 0 && h.back > 0 && h.playing && h.keys === 0 && h.again > 0);
+    }
   }
   if (own.steady) await js(own.steady);
   if (own.padPause !== false) {              // in games that pause from the controller

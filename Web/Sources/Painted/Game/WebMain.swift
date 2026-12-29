@@ -76,6 +76,7 @@ public func gameFrame(_ dt: Double, _ w: Double, _ h: Double, _ pw: Int32, _ ph:
     canvas.begin(scaleX: Double(pw) / max(1, w), scaleY: Double(ph) / max(1, h))
     game.drawFrame(canvas, CGSize(width: w, height: h))
     canvas.show()
+    CHHapticEngine.webFrame(dt)
 }
 
 /// down: 0 up, 1 down, 2 still down and repeating.

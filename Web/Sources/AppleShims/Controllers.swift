@@ -131,7 +131,10 @@ public struct CHHapticEvent {
     func value(_ id: CHHapticEventParameter.ID) -> Float { parameters.first { $0.id == id }?.value ?? 0 }
 }
 public enum CHHapticDynamicID { case hapticIntensityControl, hapticSharpnessControl }
-public struct CHHapticDynamicParameter { public init(parameterID: CHHapticDynamicID, value: Float, relativeTime: TimeInterval) {} }
+public struct CHHapticDynamicParameter {
+    let id: CHHapticDynamicID, value: Float
+    public init(parameterID: CHHapticDynamicID, value: Float, relativeTime: TimeInterval) { id = parameterID; self.value = value }
+}
 public struct CHHapticParameterCurve {
     public struct ControlPoint { public init(relativeTime: TimeInterval, value: Float) {} }
     public init(parameterID: CHHapticDynamicID, controlPoints: [ControlPoint], relativeTime: TimeInterval) {}
@@ -150,24 +153,55 @@ public class CHHapticPatternPlayer {
         let weak = pattern.events.map { $0.value(.hapticIntensity) * $0.value(.hapticSharpness) }.max() ?? 0
         let end = pattern.events.map { $0.time + max(0.04, $0.duration) }.max() ?? 0
         js_rumble(min(1, strong), min(1, weak), Float(end * 1000) * way)
+        CHHapticEngine.busy[way] = CHHapticEngine.now + end
     }
 }
-/// The games' continuous engine rumble, which the web version leaves out.
+/// A steady rumble whose strength the game changes as it goes. A browser can only be asked for one of a set length, each taking over from
+/// the last, so it is asked for again before it has run out, and waits for any other rumble to end.
 public final class CHHapticAdvancedPatternPlayer: CHHapticPatternPlayer {
     public var loopEnabled = false
-    override public func start(atTime: TimeInterval) throws {}
-    public func sendParameters(_: [CHHapticDynamicParameter], atTime: TimeInterval) throws {}
+    var level: Float = 1, ends = Double.infinity
+    var engine: ObjectIdentifier?
+    override public func start(atTime: TimeInterval) throws {
+        ends = loopEnabled ? .infinity : CHHapticEngine.now + (pattern.events.map { $0.time + $0.duration }.max() ?? 0)
+        if !CHHapticEngine.steady.contains(where: { $0 === self }) { CHHapticEngine.steady.append(self) }
+    }
+    public func stop(atTime: TimeInterval) throws { CHHapticEngine.steady.removeAll { $0 === self } }
+    public func sendParameters(_ p: [CHHapticDynamicParameter], atTime: TimeInterval) throws {
+        for p in p where p.id == .hapticIntensityControl { level = max(0, min(1, p.value)) }
+    }
+    func again() {
+        guard let e = pattern.events.first(where: { $0.type == .hapticContinuous }) else { return }
+        let strength = level * e.value(.hapticIntensity), sharp = e.value(.hapticSharpness)
+        guard strength > 0.02, CHHapticEngine.now >= CHHapticEngine.busy[way] ?? 0 else { return }
+        js_rumble(strength * (1 - 0.6 * sharp), strength * sharp, 250 * way)
+        CHHapticEngine.busy[way] = CHHapticEngine.now + 0.1
+    }
 }
 public final class CHHapticEngine {
     var way: Float = 1
     public var isAutoShutdownEnabled = false
     public var resetHandler: () -> Void = {}
     public func start() throws {}
-    public func stop(completionHandler: ((Error?) -> Void)? = nil) {}
+    public func stop(completionHandler: ((Error?) -> Void)? = nil) { Self.steady.removeAll { $0.engine == ObjectIdentifier(self) } }
     public func makePlayer(with p: CHHapticPattern) throws -> CHHapticPatternPlayer {
         let player = CHHapticPatternPlayer(p)
         player.way = way
         return player
     }
-    public func makeAdvancedPlayer(with p: CHHapticPattern) throws -> CHHapticAdvancedPatternPlayer { CHHapticAdvancedPatternPlayer(p) }
+    public func makeAdvancedPlayer(with p: CHHapticPattern) throws -> CHHapticAdvancedPatternPlayer {
+        let player = CHHapticAdvancedPatternPlayer(p)
+        player.way = way
+        player.engine = ObjectIdentifier(self)
+        return player
+    }
+
+    /// The steady rumbles being played, and when each controller (by its way) is next free for one.
+    nonisolated(unsafe) static var steady: [CHHapticAdvancedPatternPlayer] = [], busy: [Float: Double] = [:], now = 0.0
+    /// Once a frame.
+    public static func webFrame(_ dt: Double) {
+        now += dt
+        steady.removeAll { $0.ends <= now }
+        for p in steady { p.again() }
+    }
 }

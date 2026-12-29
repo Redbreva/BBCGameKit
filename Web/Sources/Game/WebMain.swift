@@ -89,6 +89,7 @@ public func gameStart(_ atlasBytes: Int32) {
 @_expose(wasm, "game_frame") @_cdecl("game_frame")
 public func gameFrame(_ dt: Double, _ w: Double, _ h: Double, _ pw: Int32, _ ph: Int32) {
     game.draw(dt: dt, size: CGSize(width: w, height: h), pixels: (Int(pw), Int(ph)))
+    CHHapticEngine.webFrame(dt)
 }
 
 /// A key by its Mac key code, and the character it types (0 for none). down: 0 up, 1 down, 2 still down and repeating.

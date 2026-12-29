@@ -147,6 +147,7 @@ The stand-in covers what these games draw: lines, paths, rectangles, ellipses, g
 Shuffling an array gives the same order as on the Mac. In `test.mjs` a game can say that it has no title pages, rumble or `F8` for the
 controller, that a controller can't start it (`padStarts`), that it uses the number keys itself (`numberKeys`), which button pauses it
 (`padPause`, or `false` if none does), what pauses it from the keyboard (`pause`), which key carries on (`resume`), and which makes a noise (`noise`).
+A game that waits for each picture to be shown, as Revs does, needs `drawAll`, or the forty minutes stand nearly still.
 `hiRes` says how to choose the Hi-Res picture, `begin` starts a game where `Space` alone doesn't, and `storage` is what the page is to find in its storage the first time.
 
 ## Differences from the Mac

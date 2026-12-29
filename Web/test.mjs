@@ -261,10 +261,11 @@ try {
   check('unplugging it pauses the game', (await state()).paused === 1);
 
   // 7. Forty minutes of play at full tilt, in both pictures, to find any rare crash. One minute at a time, drawing one
-  // frame in sixty: drawing them all with no pause for the screen fills the graphics queue, which real play never does.
+  // frame in sixty: drawing them all with no pause for the screen fills the graphics queue, which real play never does. A game
+  // that waits for each picture to be shown (drawAll) would stand still, so it draws them all, with a pause after each minute.
   await tap('F1', 'F1');
   await js(`window.testHold = true; window.soak = { i: 0, wave: 0, games: 1, phases: {} };
-    window.realDraw = webGame.renderer.draw; webGame.renderer.draw = (...a) => { if (soak.i % 60 === 0) realDraw(...a); };
+    window.realDraw = webGame.renderer.draw; webGame.renderer.draw = (...a) => { if (soak.i % ${own.drawAll ? 1 : 60} === 0) realDraw(...a); };
     window.minute = () => {
       const g = webGame.game, press = c => { g.game_key(c, 1, 0); webGame.step(1 / 60); g.game_key(c, 0, 0); };
       for (const end = soak.i + 3600; soak.i < end; soak.i++) {
@@ -280,7 +281,7 @@ try {
       return g.memory.buffer.byteLength / 1048576;
     }`);
   const before = Date.now(), memory = [];
-  for (let m = 0; m < 40; m++) memory.push(await js('minute()'));
+  for (let m = 0; m < 40; m++) { memory.push(await js('minute()')); if (own.drawAll) await sleep(150); }
   await js('webGame.renderer.draw = realDraw; window.testHold = false');
   check('forty minutes of play without a crash', await js('soak.i === 144000'), JSON.stringify({ ...(await js('({ ...soak, phases: Object.keys(soak.phases).join() })')),
     memoryMB: [memory[0], memory[20], memory[39]], seconds: Math.round((Date.now() - before) / 1000) }));

@@ -133,7 +133,9 @@ export function makeScenes(shaders) {
       `uniform sampler2D T0; uniform bool coded; out vec4 o;
        void main() { o = texelFetch(T0, ivec2(gl_FragCoord.xy), 0);
          if (coded) o.rgb = mix(1.055 * pow(o.rgb, vec3(1. / 2.4)) - .055, o.rgb * 12.92, vec3(lessThanEqual(o.rgb, vec3(.0031308)))); }`);
-    if (canvas.width !== t.w || canvas.height !== t.h) { canvas.width = t.w; canvas.height = t.h; }
+    // It only grows, as a game may show pictures of two sizes in each frame. This one goes in its bottom left corner, where WebGL counts from.
+    if (canvas.width < t.w) canvas.width = t.w;
+    if (canvas.height < t.h) canvas.height = t.h;
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, t.w, t.h);
     gl.disable(gl.DEPTH_TEST);
@@ -147,7 +149,7 @@ export function makeScenes(shaders) {
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     const s = sheet(t.w, t.h), g = s.getContext('2d');
     g.reset();
-    g.drawImage(canvas, 0, 0);
+    g.drawImage(canvas, 0, canvas.height - t.h, t.w, t.h, 0, 0, t.w, t.h);
     return s;
   }
 
